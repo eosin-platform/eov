@@ -151,7 +151,9 @@ impl WsiFile {
     /// The pixels come from, in order of preference:
     /// 1. the `thumbnail` (or `macro`) associated image, when its aspect
     ///    ratio shows that it depicts the same area as the slide and it is at
-    ///    least as large as requested;
+    ///    least as large as requested (not for slides with channels or
+    ///    several focal planes or time points, whose look follows the user's
+    ///    choices);
     /// 2. the coarsest pyramid level that is still at least the requested
     ///    size, if reading it stays within
     ///    [`ThumbnailOptions::max_source_pixels`];
@@ -178,9 +180,13 @@ impl WsiFile {
         }
         let (tw, th) = fit(region.width, region.height, options.max_size);
 
-        // 1. A suitable associated image.
+        // 1. A suitable associated image. Not for slides whose pixels follow
+        // what the user chooses (a channel display, a focal plane, a time
+        // point): an image the scanner made once would not follow.
         let mut small_associated = None;
-        if options.use_associated && region == full {
+        let fixed_look =
+            !self.is_multichannel() && self.focal_planes() <= 1 && self.time_points() <= 1;
+        if options.use_associated && region == full && fixed_look {
             for name in ["thumbnail", "macro"] {
                 let Some(info) = self.associated_image(name) else {
                     continue;
@@ -337,6 +343,28 @@ mod tests {
             wsi.thumbnail_with(&options).unwrap().source,
             ThumbnailSource::Level(1)
         );
+    }
+
+    #[test]
+    fn slides_whose_look_changes_do_not_use_associated_images() {
+        use crate::test_support::{OmeExtraImage, OmeTiffSpec, write_ome_tiff};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("slide.ome.tif");
+        let mut spec = OmeTiffSpec::channels(300, 200, 64, 3, &[("DAPI", [0, 0, 255])]);
+        // As wide as the slide: a thumbnail the scanner rendered.
+        spec.extra_images = vec![OmeExtraImage {
+            name: "thumbnail".into(),
+            width: 60,
+            height: 40,
+            color: [200, 0, 0],
+        }];
+        write_ome_tiff(&path, &spec, |_, x, _| f64::from(x)).unwrap();
+        let wsi = WsiFile::open(&path).unwrap();
+        assert!(wsi.associated_image("thumbnail").is_some());
+        let thumb = wsi.thumbnail_with(&ThumbnailOptions::new(60)).unwrap();
+        assert_eq!(thumb.source, ThumbnailSource::Level(2), "not the red image");
+        // The same file read as brightfield keeps using its thumbnail:
+        // [`prefers_a_matching_associated_thumbnail`] covers that.
     }
 
     #[test]
