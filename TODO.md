@@ -7,9 +7,6 @@ lists every finding and §14 feature; regenerate it after a change with
 
 ## Open features
 
-- **SH-10:** Copy View cannot put images on the clipboard in the Flatpak
-  under Wayland. Either enable arboard's `wayland-data-control` feature
-  (its crates were not available offline) or give the Flatpak X11 access.
 - **Vendor Z-stacks** (NDPI, VMS, multi-focal DICOM) show one plane:
   OpenSlide exposes only one.
 - **Readers for iSyntax, Olympus/Evident VSI, Leica LIF and CZI
@@ -120,7 +117,14 @@ lists every finding and §14 feature; regenerate it after a change with
 - **Platforms:** Windows and macOS builds and behaviour, including the
   system language detection, the CJK font choice and the language of
   native file dialogs there. The GUI was only run under X11 in nested
-  Xephyr servers; it was not run live on Wayland.
+  Xephyr servers, and for the Wayland clipboard in a headless GNOME Shell;
+  it was not run live on a Wayland desktop.
+- **Wayland clipboard (SH-10):** checked under GNOME Shell 46 only, with a
+  native build run without X11 as the Flatpak is (Copy View and Copy Path,
+  pasted into GTK 4). A copy refused for want of keyboard focus was checked
+  with the worker alone, on a connection without a window, not in the
+  window. Not checked inside the Flatpak itself, nor on KDE Plasma or
+  wlroots compositors (Sway, Hyprland), which check the input serial.
 - **Screen reader:** no real one (Orca) was run. Accessibility was checked
   through Slint's testing backend. eov is built without Slint's
   `accessibility` feature (app/Cargo.toml; Cargo.lock has no AccessKit), so

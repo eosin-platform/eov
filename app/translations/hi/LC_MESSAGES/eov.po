@@ -624,21 +624,11 @@ msgstr "व्यूपोर्ट की छवि क्लिपबोर्
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"Flatpak अभी Wayland पर क्लिपबोर्ड में छवियाँ नहीं डाल सकता। इसके बजाय “छवि निर्यात "
-"करें” (Ctrl+E) दृश्य को एक फ़ाइल में सहेजता है।"
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "इसके बजाय “छवि निर्यात करें” (Ctrl+E) दृश्य को एक फ़ाइल में सहेजता है।"
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "छवि क्लिपबोर्ड पर कॉपी नहीं की जा सकी"
 
@@ -2445,7 +2435,7 @@ msgstr "{file}: {reason}"
 msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr "GPU रेंडरर उपलब्ध नहीं है; स्लाइडें CPU रेंडरर द्वारा रेंडर की जा रही हैं"
 
-#: app/src/main.rs:459
+#: app/src/main.rs:460
 msgid "Unknown language"
 msgstr "अज्ञात भाषा"
 

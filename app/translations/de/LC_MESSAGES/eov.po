@@ -653,23 +653,12 @@ msgstr "Bild der Ansicht in die Zwischenablage kopiert"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"Das Flatpak kann unter Wayland noch keine Bilder in die Zwischenablage "
-"legen. „Bild exportieren“ (Ctrl+E) speichert die Ansicht stattdessen in "
-"einer Datei."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr ""
 "„Bild exportieren“ (Ctrl+E) speichert die Ansicht stattdessen in einer Datei."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "Das Bild konnte nicht in die Zwischenablage kopiert werden"
 
@@ -2507,7 +2496,7 @@ msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr ""
 "GPU-Renderer nicht verfügbar; Präparate werden vom CPU-Renderer dargestellt"
 
-#: app/src/main.rs:459
+#: app/src/main.rs:460
 msgid "Unknown language"
 msgstr "Unbekannte Sprache"
 

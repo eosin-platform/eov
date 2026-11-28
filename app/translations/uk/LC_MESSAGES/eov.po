@@ -680,24 +680,13 @@ msgstr "Зображення області перегляду скопійов�
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"Версія Flatpak поки що не може передавати зображення в буфер обміну в "
-"середовищі Wayland. Натомість команда «Експортувати зображення» (Ctrl+E) "
-"зберігає зображення у файл."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr ""
 "Натомість команда «Експортувати зображення» (Ctrl+E) зберігає зображення у "
 "файл."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "Не вдалося скопіювати зображення в буфер обміну"
 
@@ -2546,7 +2535,7 @@ msgstr ""
 "Рендеринг на GPU недоступний; для препаратів використовується рендеринг на "
 "CPU"
 
-#: app/src/main.rs:459
+#: app/src/main.rs:460
 msgid "Unknown language"
 msgstr "Невідома мова"
 

@@ -591,21 +591,11 @@ msgstr "已將檢視區影像複製到剪貼簿"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"在 Wayland 下，Flatpak 版本目前還無法將影像放到剪貼簿。請改用「匯出影像」"
-"（Ctrl+E）將檢視儲存為檔案。"
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "請改用「匯出影像」（Ctrl+E）將檢視儲存為檔案。"
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "無法將影像複製到剪貼簿"
 
@@ -2379,7 +2369,7 @@ msgstr "{file}：{reason}"
 msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr "無法使用 GPU 繪製引擎；改由 CPU 繪製引擎繪製玻片"
 
-#: app/src/main.rs:459
+#: app/src/main.rs:460
 msgid "Unknown language"
 msgstr "未知的語言"
 

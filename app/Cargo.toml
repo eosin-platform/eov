@@ -169,6 +169,11 @@ raw-window-handle = "0.6"
 # org.freedesktop.FileManager1.ShowItems for "Open Containing Folder" (the
 # same zbus Slint's winit backend already uses).
 zbus = { version = "5.14", default-features = false, features = ["async-io", "blocking-api"] }
+# The Wayland clipboard on the windows' own connection (src/clipboard/wayland.rs,
+# SH-10), with the toolkit and backend that Slint's text clipboard
+# (smithay-clipboard) already uses.
+smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }
+wayland-backend = { version = "0.3", default-features = false, features = ["client_system"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.48", features = [

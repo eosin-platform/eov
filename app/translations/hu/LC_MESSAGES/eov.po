@@ -645,22 +645,12 @@ msgstr "A képterület képe a vágólapra másolva"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"A Flatpak-változat Wayland alatt még nem tud képet a vágólapra helyezni. "
-"Helyette a „Kép exportálása” (Ctrl+E) paranccsal fájlba mentheti a nézetet."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr ""
 "Helyette a „Kép exportálása” (Ctrl+E) paranccsal fájlba mentheti a nézetet."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "Nem sikerült a képet a vágólapra másolni"
 
@@ -2500,7 +2490,7 @@ msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr ""
 "A GPU-renderelő nem érhető el; a metszeteket a CPU-renderelő rajzolja ki"
 
-#: app/src/main.rs:459
+#: app/src/main.rs:460
 msgid "Unknown language"
 msgstr "Ismeretlen nyelv"
 
