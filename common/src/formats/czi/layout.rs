@@ -23,6 +23,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// scene (decoding them for a coarse read stays cheap).
 const STAND_IN_PIXELS: u64 = 1 << 24;
 
+/// Most dimensions besides X, Y, C, Z, T, S and M a file may use (CZI
+/// defines five: B, H, I, R and V).
+const MAX_OTHER_DIMENSIONS: usize = 16;
+
 /// A subblock eov reads.
 #[derive(Debug, Clone)]
 pub(super) struct Block {
@@ -178,26 +182,24 @@ pub(super) fn factor_of(x: Span, y: Span) -> Option<u32> {
     (factor >= 1.0 && factor <= f64::from(1u32 << 20)).then_some(factor as u32)
 }
 
-/// Why `entry` cannot be decoded, if it cannot.
-fn unsupported(entry: &Entry) -> Option<String> {
-    let Some(pixel) = PixelType::from_code(entry.pixel_type) else {
-        return Some(format!("{} pixels", pixel_type_name(entry.pixel_type)));
-    };
-    let Some(compression) = Compression::from_code(entry.compression) else {
-        return Some(match entry.compression {
+/// How `entry` is decoded, or why it cannot be.
+fn decodable(entry: &Entry) -> std::result::Result<(PixelType, Compression), String> {
+    let pixel = PixelType::from_code(entry.pixel_type)
+        .ok_or_else(|| format!("{} pixels", pixel_type_name(entry.pixel_type)))?;
+    let compression =
+        Compression::from_code(entry.compression).ok_or_else(|| match entry.compression {
             4 => "JPEG XR-compressed image data (the usual compression of Zeiss slide \
                   scanners; eov has no JPEG XR decoder: convert the file, e.g. to OME-TIFF)"
                 .to_string(),
             code => format!("image data compressed as {}", compression_name(code)),
-        });
-    };
+        })?;
     if compression == Compression::Jpeg && !matches!(pixel, PixelType::Gray8 | PixelType::Bgr24) {
-        return Some(format!("JPEG-compressed {} pixels", pixel.name()));
+        return Err(format!("JPEG-compressed {} pixels", pixel.name()));
     }
     if entry.file_part != 0 {
-        return Some("subblocks stored in another file (CZI files split into parts)".to_string());
+        return Err("subblocks stored in another file (CZI files split into parts)".to_string());
     }
-    None
+    Ok((pixel, compression))
 }
 
 /// Builds the layout of the subblocks of `entries`.
@@ -229,10 +231,16 @@ pub(super) fn build(entries: &[Entry]) -> Result<Layout> {
     // something always remains.
     let mut notes = Vec::new();
     let mut candidates = candidates;
-    let names: BTreeSet<[u8; 4]> = candidates
-        .iter()
-        .flat_map(|(_, entry, ..)| entry.other.iter().map(|(name, _)| *name))
-        .collect();
+    let mut names: BTreeSet<[u8; 4]> = BTreeSet::new();
+    for (_, entry, ..) in &candidates {
+        names.extend(entry.other.iter().map(|(name, _)| *name));
+        if names.len() > MAX_OTHER_DIMENSIONS {
+            return Err(Error::InvalidFormat(format!(
+                "the subblocks have more than {MAX_OTHER_DIMENSIONS} dimensions besides X, Y, \
+                 C, Z, T, S and M"
+            )));
+        }
+    }
     for name in names {
         let start_of = |entry: &Entry| {
             entry
@@ -259,12 +267,11 @@ pub(super) fn build(entries: &[Entry]) -> Result<Layout> {
     }
 
     // What eov cannot decode fails here, not tile by tile later.
+    let mut formats: Vec<(PixelType, Compression)> = Vec::with_capacity(candidates.len());
     for (_, entry, x, y, _) in &candidates {
-        if let Some(reason) = unsupported(entry) {
-            return Err(Error::Unsupported(reason));
-        }
-        if entry.compression != 0 {
-            let pixel = PixelType::from_code(entry.pixel_type).expect("checked");
+        let (pixel, compression) = decodable(entry).map_err(Error::Unsupported)?;
+        formats.push((pixel, compression));
+        if compression != Compression::None {
             let bytes = decode::pixel_bytes(pixel, x.stored, y.stored).unwrap_or(u64::MAX);
             if bytes > MAX_DECODED_BYTES {
                 return Err(Error::Unsupported(format!(
@@ -319,21 +326,24 @@ pub(super) fn build(entries: &[Entry]) -> Result<Layout> {
 
     let blocks: Vec<Block> = candidates
         .iter()
+        .zip(&formats)
         .zip(&ranks)
-        .map(|((index, entry, x, y, factor), &rank)| Block {
-            entry: *index,
-            position: entry.position,
-            pixel: PixelType::from_code(entry.pixel_type).expect("checked"),
-            compression: Compression::from_code(entry.compression).expect("checked"),
-            x: *x,
-            y: *y,
-            factor: *factor,
-            channel: position(&channel_values, entry.c),
-            plane: position(&planes, entry.z),
-            time: position(&times, entry.t),
-            scene: position(&scene_values, entry.s),
-            rank,
-        })
+        .map(
+            |(((index, entry, x, y, factor), &(pixel, compression)), &rank)| Block {
+                entry: *index,
+                position: entry.position,
+                pixel,
+                compression,
+                x: *x,
+                y: *y,
+                factor: *factor,
+                channel: position(&channel_values, entry.c),
+                plane: position(&planes, entry.z),
+                time: position(&times, entry.t),
+                scene: position(&scene_values, entry.s),
+                rank,
+            },
+        )
         .collect();
 
     let mut channels: Vec<ChannelLayout> = channel_values
