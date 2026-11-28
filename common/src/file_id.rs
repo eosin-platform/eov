@@ -152,8 +152,8 @@ fn sampled_digest(path: &Path, chunk_count: u64, with_length: bool) -> io::Resul
 ///   same name (`Slidedat.ini`, `Index.dat`, `Data*.dat`);
 /// * Hamamatsu VMS/VMU: the index file plus the `ImageFile*`, `MapFile` and
 ///   `OptimisationFile` it references;
-/// * Olympus VSI: the `.vsi` file plus the `.ets` files of the image shown
-///   and of its associated images;
+/// * Olympus VSI: the `.vsi` file plus the `.ets` files of the images shown
+///   and of the associated images;
 /// * DICOM: none — a series spans many instance files and OpenSlide's
 ///   quickhash already identifies the series (its Series Instance UID), so
 ///   the identity must not depend on which instance was opened;

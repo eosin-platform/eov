@@ -990,6 +990,16 @@ fn real_samples() {
             );
         };
         render(&wsi, level, &format!("level{level}"));
+        let thumbnail = wsi.thumbnail(800).unwrap();
+        let file = out.join(format!("{stem}_thumbnail.png"));
+        image::save_buffer(
+            &file,
+            &thumbnail.pixels,
+            thumbnail.width as u32,
+            thumbnail.height as u32,
+            image::ExtendedColorType::Rgba8,
+        )
+        .unwrap();
         if !wsi.is_multichannel() {
             // Whole levels small enough to look at, and crops of the rest
             // (the middle and the bottom right corner of every region), to
