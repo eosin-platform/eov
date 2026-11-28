@@ -1139,6 +1139,78 @@ fn associated_images_decode() {
     assert_eq!(preview.pixels[15 * 4], 255);
 }
 
+/// The `zeiss.*` properties have OpenSlide's names and values.
+#[test]
+fn properties_match_openslide() {
+    let xml = r##"<ImageDocument><Metadata>
+      <AttachmentInfos><AttachmentInfo Id="AttachmentInfo:0"><Label>
+        <Barcodes><Barcode><Content>C-1234</Content><Type>QR</Type></Barcode></Barcodes>
+      </Label></AttachmentInfo></AttachmentInfos>
+      <DisplaySetting><Channels>
+        <Channel Id="Channel:0" Name="TL"><Color>#FFFFFFFF</Color><Gamma>0.8</Gamma></Channel>
+      </Channels><IsModified>false</IsModified></DisplaySetting>
+      <Information>
+        <User Id="0"/>
+        <Application><Name>ZEN</Name><Version>3.9 &amp; later</Version></Application>
+        <Document><CreationDate>2024-05-06T07:08:09Z</CreationDate><Title>  padded  </Title></Document>
+        <Image>
+          <SizeX>32</SizeX><SizeY>32</SizeY><SizeS>1</SizeS>
+          <Dimensions>
+            <Channels><Channel Id="Channel:0" Name="Bright"><PixelType>Bgr24</PixelType></Channel></Channels>
+            <S><Scenes>
+              <Scene Index="0" Name="One"><CenterPosition>1,2</CenterPosition></Scene>
+            </Scenes></S>
+            <Tracks><Track Id="Track:1"><ChannelRefs><ChannelRef Id="Channel:0"/></ChannelRefs></Track></Tracks>
+          </Dimensions>
+          <Repeated>a</Repeated><Repeated>b</Repeated>
+          <ObjectiveSettings><ObjectiveRef Id="Objective:1"/></ObjectiveSettings>
+        </Image>
+        <Instrument>
+          <Objectives><Objective Id="Objective:1" Name="20x"><NominalMagnification>20</NominalMagnification></Objective></Objectives>
+          <Detectors><Detector Name="nameless"/><Detector/></Detectors>
+        </Instrument>
+      </Information>
+      <Scaling><Items>
+        <Distance Id="X"><Value>5E-07</Value></Distance>
+        <Distance Id="Y"><Value>4E-07</Value></Distance>
+      </Items></Scaling>
+    </Metadata></ImageDocument>"##;
+    let dir = tempfile::tempdir().unwrap();
+    let pixels = |x: u32, y: u32| [x as u8, y as u8, 7];
+    let subs = vec![
+        Sub::new(3, 0, (0, 32, 32), (0, 32, 32), bgr24(32, 32, pixels))
+            .dim("C", 0)
+            .dim("S", 0)
+            .dim("M", 0),
+    ];
+    let path = write(&dir, "properties.czi", &build(&subs, xml, &[]));
+    let theirs = OpenSlide::open(&path).unwrap();
+    let zeiss = |map: &BTreeMap<String, String>| -> BTreeMap<String, String> {
+        map.iter()
+            .filter(|(key, _)| key.starts_with("zeiss."))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    };
+    let expected = zeiss(&theirs.properties().unwrap());
+    let own = zeiss(&super::open(&path).unwrap().property_map);
+    assert_eq!(own, expected);
+    // And the metadata eov uses itself.
+    let parsed = Parsed::read(&path).unwrap();
+    assert_eq!(parsed.metadata.objective_power, Some(20.0));
+    let summary: Vec<(i32, String)> = parsed
+        .metadata
+        .scene_names
+        .iter()
+        .map(|(index, name)| (*index, name.clone()))
+        .collect();
+    assert_eq!(summary, vec![(0, "One".to_string())]);
+    // OpenSlide reads the same scaling.
+    assert_eq!(
+        theirs.property("openslide.mpp-x").unwrap(),
+        parsed.metadata.mpp_x.unwrap().to_string()
+    );
+}
+
 /// The label, macro and thumbnail of a brightfield file, compared with
 /// OpenSlide's.
 #[test]

@@ -31,6 +31,10 @@ pub(super) const MAX_ENTRIES: usize = 1 << 22;
 /// Largest subblock directory read.
 const MAX_DIRECTORY_BYTES: u64 = 512 << 20;
 
+/// First and largest part of the directory read to recognise a file.
+const FIRST_SCAN_BYTES: u64 = 64 << 10;
+const MAX_SCAN_BYTES: u64 = 16 << 20;
+
 /// Largest metadata XML read.
 const MAX_XML_BYTES: u64 = 64 << 20;
 
@@ -159,7 +163,6 @@ pub(super) struct FileHeader {
     /// Which part of a CZI split into several files this is (0: the main
     /// file).
     pub file_part: i32,
-    pub file_guid: [u8; 16],
     /// Position of the subblock directory.
     pub directory: u64,
     /// Position of the metadata segment (0: none).
@@ -179,13 +182,10 @@ pub(super) fn file_header(container: &Container) -> Result<FileHeader> {
         u64::try_from(value)
             .map_err(|_| Error::InvalidFormat(format!("the {what} position is {value}")))
     };
-    let mut file_guid = [0u8; 16];
-    file_guid.copy_from_slice(&data[32..48]);
     let header = FileHeader {
         major: le_i32(&data[0..4]),
         minor: le_i32(&data[4..8]),
         file_part: le_i32(&data[48..52]),
-        file_guid,
         directory: position(52, "subblock directory")?,
         metadata: position(60, "metadata")?,
         attachments: position(72, "attachment directory")?,
@@ -217,8 +217,6 @@ pub(super) struct Entry {
     /// Position of the subblock segment.
     pub position: u64,
     pub file_part: i32,
-    /// 0: none, 1: single subblock, 2: multi-subblock pyramid.
-    pub pyramid_type: u8,
     /// `None` when missing or empty.
     pub x: Option<Span>,
     pub y: Option<Span>,
@@ -253,10 +251,6 @@ impl<'a> Cursor<'a> {
     fn i64(&mut self) -> Option<i64> {
         self.take(8).map(le_i64)
     }
-
-    fn u8(&mut self) -> Option<u8> {
-        self.take(1).map(|b| b[0])
-    }
 }
 
 /// Why an entry could not be parsed: the data ended, or it is invalid.
@@ -281,8 +275,9 @@ fn parse_entry(cursor: &mut Cursor) -> std::result::Result<Entry, EntryError> {
     let position = head.i64().ok_or(Truncated)?;
     let file_part = head.i32().ok_or(Truncated)?;
     let compression = head.i32().ok_or(Truncated)?;
-    let pyramid_type = head.u8().ok_or(Truncated)?;
-    head.take(5).ok_or(Truncated)?;
+    // The pyramid type (0: none, 1: single, 2: multi-subblock) does not
+    // matter: sizes tell.
+    head.take(6).ok_or(Truncated)?;
     let dimensions = head.i32().ok_or(Truncated)?;
     let position = u64::try_from(position)
         .map_err(|_| Invalid(format!("a subblock lies at offset {position}")))?;
@@ -295,7 +290,6 @@ fn parse_entry(cursor: &mut Cursor) -> std::result::Result<Entry, EntryError> {
         compression,
         position,
         file_part,
-        pyramid_type,
         x: None,
         y: None,
         c: 0,
@@ -424,37 +418,37 @@ pub(super) fn directory(container: &Container, header: &FileHeader) -> Result<Ve
     Ok(entries)
 }
 
-/// Calls `f` with the directory entries, reading only the first part of
-/// the directory unless `f` asks for more (returns `true` to go on).
-/// Returns `false` when `f` stopped early.
+/// Calls `f` with the directory entries from the start until it returns
+/// `false`, reading the directory in growing pieces (the first 64 KiB, then
+/// more, up to [`MAX_SCAN_BYTES`]: a directory longer than that is not read
+/// to its end). Returns whether every entry seen was accepted.
 pub(super) fn scan_directory(
     container: &Container,
     header: &FileHeader,
     mut f: impl FnMut(&Entry) -> bool,
 ) -> Result<bool> {
-    const FIRST_READ: u64 = 64 << 10;
     let info = directory_info(container, header)?;
-    let mut data = container.read(info.entries_at, info.bytes.min(FIRST_READ))?;
-    let mut whole = data.len() as u64 == info.bytes;
-    let mut cursor_at = 0usize;
+    let limit = info.bytes.min(MAX_SCAN_BYTES);
+    let mut length = limit.min(FIRST_SCAN_BYTES);
+    let mut data = container.read(info.entries_at, length)?;
+    let mut at = 0usize;
     let mut index = 0usize;
     while index < info.count {
-        let mut cursor = Cursor {
-            data: &data,
-            at: cursor_at,
-        };
+        let mut cursor = Cursor { data: &data, at };
         match parse_entry(&mut cursor) {
             Ok(entry) => {
-                cursor_at = cursor.at;
+                at = cursor.at;
                 index += 1;
                 if !f(&entry) {
                     return Ok(false);
                 }
             }
-            Err(EntryError::Truncated) if !whole => {
-                data = container.read(info.entries_at, info.bytes)?;
-                whole = true;
+            Err(EntryError::Truncated) if length < limit => {
+                length = length.saturating_mul(16).min(limit);
+                data = container.read(info.entries_at, length)?;
             }
+            // Past what is read of a very long directory.
+            Err(EntryError::Truncated) if limit < info.bytes => break,
             Err(EntryError::Truncated) => {
                 return Err(Error::InvalidFormat(format!(
                     "the subblock directory ends after {index} of {} entries",

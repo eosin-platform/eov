@@ -15,6 +15,7 @@ use super::decode::{
 };
 use super::zisraw::{Entry, Span, dimension_label};
 use crate::channels::SampleType;
+use crate::formats::raster;
 use crate::{Error, Result};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -162,38 +163,39 @@ pub(super) fn build(entries: &[Entry]) -> Result<Layout> {
         ));
     }
 
-    // Dimensions eov does not show (B, H, I, R, V, …): the first value.
-    let mut other: BTreeMap<[u8; 4], BTreeSet<i32>> = BTreeMap::new();
-    for (_, entry, ..) in &candidates {
-        for (name, start) in &entry.other {
-            other.entry(*name).or_default().insert(*start);
-        }
-    }
+    // Dimensions eov does not show (B, H, I, R, V, …): the first value. Each
+    // step keeps the subblocks that have it (or lack the dimension), so
+    // something always remains.
     let mut notes = Vec::new();
-    let chosen: BTreeMap<[u8; 4], i32> = other
+    let mut candidates = candidates;
+    let names: BTreeSet<[u8; 4]> = candidates
         .iter()
-        .filter_map(|(name, values)| {
-            let first = *values.first()?;
-            if values.len() > 1 {
-                notes.push(format!(
-                    "{} has {} values; eov shows {}={first}",
-                    dimension_label(name),
-                    values.len(),
-                    dimension_label(name)
-                ));
-            }
-            Some((*name, first))
-        })
+        .flat_map(|(_, entry, ..)| entry.other.iter().map(|(name, _)| *name))
         .collect();
-    let candidates: Vec<_> = candidates
-        .into_iter()
-        .filter(|(_, entry, ..)| {
+    for name in names {
+        let start_of = |entry: &Entry| {
             entry
                 .other
                 .iter()
-                .all(|(name, start)| chosen.get(name) == Some(start))
-        })
-        .collect();
+                .find(|(other, _)| *other == name)
+                .map(|(_, start)| *start)
+        };
+        let values: BTreeSet<i32> = candidates
+            .iter()
+            .filter_map(|(_, entry, ..)| start_of(entry))
+            .collect();
+        let Some(&first) = values.first() else {
+            continue;
+        };
+        if values.len() > 1 {
+            notes.push(format!(
+                "{label} has {} values; eov shows {label}={first}",
+                values.len(),
+                label = dimension_label(&name)
+            ));
+        }
+        candidates.retain(|(_, entry, ..)| start_of(entry).is_none_or(|start| start == first));
+    }
 
     // What eov cannot decode fails here, not tile by tile later.
     for (_, entry, x, y, _) in &candidates {
@@ -223,6 +225,16 @@ pub(super) fn build(entries: &[Entry]) -> Result<Layout> {
     let channel_values = distinct(&|e| e.c);
     let planes = distinct(&|e| e.z);
     let times = distinct(&|e| e.t);
+    if channel_values.len() > raster::MAX_CHANNELS
+        || (planes.len() as u64) * (times.len() as u64) > raster::MAX_PLANES
+    {
+        return Err(Error::InvalidFormat(format!(
+            "{} channels, {} focal planes and {} time points",
+            channel_values.len(),
+            planes.len(),
+            times.len()
+        )));
+    }
     let scene_values = distinct(&|e| e.s);
     let mosaic_tiles = candidates
         .iter()
@@ -523,7 +535,6 @@ mod tests {
             compression: 0,
             position: 0,
             file_part: 0,
-            pyramid_type: 0,
             x: Some(span(x.0, x.1, x.2)),
             y: Some(span(y.0, y.1, y.2)),
             c,

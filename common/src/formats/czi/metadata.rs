@@ -16,6 +16,11 @@ use std::collections::{BTreeMap, HashMap};
 /// Most XML nodes parsed.
 const MAX_XML_NODES: u32 = 4_000_000;
 
+/// Deepest nesting parsed: the XML parser recurses per level, and a
+/// hostile document must not overflow the stack (CZI's is about a dozen
+/// levels deep).
+const MAX_XML_DEPTH: usize = 200;
+
 /// Most `zeiss.*` properties kept.
 const MAX_PROPERTIES: usize = 50_000;
 
@@ -58,6 +63,12 @@ pub(super) struct Metadata {
 
 /// Parses the metadata XML.
 pub(super) fn parse(xml: &str) -> Result<Metadata, String> {
+    let depth = max_depth(xml);
+    if depth > MAX_XML_DEPTH {
+        return Err(format!(
+            "the metadata XML is nested {depth} levels deep (at most {MAX_XML_DEPTH})"
+        ));
+    }
     let options = roxmltree::ParsingOptions {
         allow_dtd: false,
         nodes_limit: MAX_XML_NODES,
@@ -174,6 +185,50 @@ pub(super) fn parse(xml: &str) -> Result<Metadata, String> {
         }
     }
     Ok(metadata)
+}
+
+/// How deeply the elements of `xml` nest, from its tags alone (comments,
+/// CDATA sections and processing instructions skipped).
+fn max_depth(xml: &str) -> usize {
+    let mut depth = 0usize;
+    let mut deepest = 0usize;
+    let mut rest = xml;
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at..];
+        let skip = if let Some(tail) = rest.strip_prefix("<!--") {
+            tail.find("-->").map(|end| 4 + end + 3)
+        } else if let Some(tail) = rest.strip_prefix("<![CDATA[") {
+            tail.find("]]>").map(|end| 9 + end + 3)
+        } else if let Some(tail) = rest.strip_prefix("<?") {
+            tail.find("?>").map(|end| 2 + end + 2)
+        } else if rest.starts_with("</") {
+            depth = depth.saturating_sub(1);
+            rest.find('>').map(|end| end + 1)
+        } else {
+            // An opening tag; its `>` may appear inside attribute values.
+            let mut quote: Option<char> = None;
+            let end = rest.char_indices().skip(1).find_map(|(i, c)| {
+                match (quote, c) {
+                    (None, '"' | '\'') => quote = Some(c),
+                    (Some(q), _) if q == c => quote = None,
+                    (None, '>') => return Some(i),
+                    _ => {}
+                }
+                None
+            });
+            if let Some(end) = end {
+                depth += 1;
+                deepest = deepest.max(depth);
+                if rest[..end].ends_with('/') {
+                    depth -= 1;
+                }
+            }
+            end.map(|end| end + 1)
+        };
+        let Some(skip) = skip else { break };
+        rest = &rest[skip..];
+    }
+    deepest
 }
 
 /// The first child element called `name`.
@@ -449,6 +504,31 @@ mod tests {
             "Objective:1"
         );
         assert!(p.keys().all(|key| key.starts_with("zeiss.")));
+    }
+
+    #[test]
+    fn deep_documents_are_refused() {
+        // A hundred thousand nested elements would overflow the stack of
+        // the XML parser.
+        let deep = format!(
+            "<ImageDocument>{}{}</ImageDocument>",
+            "<a>".repeat(100_000),
+            "</a>".repeat(100_000)
+        );
+        let error = parse(&deep).unwrap_err();
+        assert!(error.contains("nested"), "{error}");
+        assert_eq!(max_depth("<a><b/><c x='>'><d/></c></a>"), 3);
+        assert_eq!(
+            max_depth("<a><!-- <b><c> --><![CDATA[<x>]]><?p <y>?></a>"),
+            1
+        );
+        // Deeper than is ever used, but fine.
+        let nested = format!(
+            "<ImageDocument><Metadata>{}<Information/>{}</Metadata></ImageDocument>",
+            "<a>".repeat(100),
+            "</a>".repeat(100)
+        );
+        assert!(parse(&nested).is_ok());
     }
 
     #[test]
