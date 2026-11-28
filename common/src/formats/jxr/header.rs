@@ -336,7 +336,7 @@ fn tile_boundaries(sizes: &[usize], total: usize) -> Result<Vec<usize>, JxrError
         at += size;
         if size == 0 || at >= total {
             return Err(invalid(format!(
-                "tiles of {sizes:?} macroblocks in an image of {total}"
+                "tiles up to macroblock {at} (one of {size}) in an image of {total}"
             )));
         }
         boundaries.push(at);

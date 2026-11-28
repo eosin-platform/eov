@@ -43,7 +43,7 @@ mod tests;
 mod tile;
 mod transform;
 #[cfg(test)]
-mod vectors;
+pub(crate) mod vectors;
 mod vlc;
 
 use self::bits::BitReader;

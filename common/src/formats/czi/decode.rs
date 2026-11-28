@@ -3,6 +3,8 @@
 
 use crate::channels::SampleType;
 use crate::formats::jpeg::{self, JpegColour};
+use crate::formats::jxr::{self, JxrInfo};
+use tracing::debug;
 
 /// Largest decoded subblock accepted when it is compressed (bytes). A
 /// compressed subblock is decoded whole for every read that is not served
@@ -124,6 +126,8 @@ pub(super) enum Compression {
     Jpeg,
     /// TIFF-style LZW.
     Lzw,
+    /// A JPEG XR file (8- or 16-bit grey or colour).
+    JpegXr,
     /// A Zstandard stream.
     Zstd0,
     /// A small header (with the HiLo byte packing flag), then a Zstandard
@@ -137,6 +141,7 @@ impl Compression {
             0 => Self::None,
             1 => Self::Jpeg,
             2 => Self::Lzw,
+            4 => Self::JpegXr,
             5 => Self::Zstd0,
             6 => Self::Zstd1,
             _ => return None,
@@ -149,6 +154,7 @@ impl Compression {
             Self::None => 0,
             Self::Jpeg => 1,
             Self::Lzw => 2,
+            Self::JpegXr => 4,
             Self::Zstd0 => 5,
             Self::Zstd1 => 6,
         }
@@ -174,7 +180,7 @@ pub(super) fn compression_name(code: i32) -> String {
 
 /// A subblock's stored pixels, decompressed: `width × height` pixels in
 /// the file's layout (little-endian components, colour in BGR order), or
-/// RGB order when a JPEG decoder produced them.
+/// RGB order when a JPEG or JPEG XR decoder produced them.
 #[derive(Debug)]
 pub(super) struct Stored {
     pub data: Vec<u8>,
@@ -209,6 +215,10 @@ pub(super) fn decompress(
             let mut out = allocate(expected)?;
             decode_lzw(data, &mut out)?;
             out
+        }
+        Compression::JpegXr => {
+            rgb_order = true;
+            decode_jpeg_xr(pixel, width, height, data)?
         }
         Compression::Zstd0 => {
             let mut out = allocate(expected)?;
@@ -363,6 +373,85 @@ fn decode_jpeg(pixel: PixelType, width: u32, height: u32, data: &[u8]) -> Result
     let mut out = Vec::with_capacity(row * height as usize);
     for r in 0..height as usize {
         out.extend_from_slice(&decoded.pixels[r * stride..r * stride + row]);
+    }
+    Ok(out)
+}
+
+/// The components of a JPEG XR image of `pixel` pixels and their bits, if
+/// CZI files have such.
+fn jpeg_xr_format(pixel: PixelType) -> Option<(u16, u16)> {
+    match pixel {
+        PixelType::Gray8 => Some((1, 8)),
+        PixelType::Gray16 => Some((1, 16)),
+        PixelType::Bgr24 => Some((3, 8)),
+        PixelType::Bgr48 => Some((3, 16)),
+        _ => None,
+    }
+}
+
+/// Whether eov decodes JPEG XR-compressed `pixel` pixels.
+pub(super) fn jpeg_xr_decodes(pixel: PixelType) -> bool {
+    jpeg_xr_format(pixel).is_some()
+}
+
+/// Checks that a JPEG XR image has the components of `pixel` pixels.
+pub(super) fn check_jpeg_xr(pixel: PixelType, info: JxrInfo) -> Result<(), String> {
+    if jpeg_xr_format(pixel) == Some((info.components, info.bits_per_sample)) {
+        return Ok(());
+    }
+    Err(format!(
+        "a JPEG XR image of {} components of {} bits for {} pixels",
+        info.components,
+        info.bits_per_sample,
+        pixel.name()
+    ))
+}
+
+/// How many rows or columns a JPEG XR image may have more or fewer than its
+/// subblock says it stores.
+const JPEG_XR_SLACK: u32 = 64;
+
+/// Decodes a JPEG XR image. Colour is in RGB order: that of the components
+/// of a JPEG XR image, whatever the order its pixel format has in memory.
+///
+/// Some old files (of ZEN 1) have images of another size than their
+/// subblocks say. What the subblock says counts: the image is cropped or
+/// padded with zeros at its right and bottom, as the documentation of
+/// Zeiss's libCZI has it ("resolution protocol"). A size that has little to
+/// do with the subblock's is damage, though.
+fn decode_jpeg_xr(
+    pixel: PixelType,
+    width: u32,
+    height: u32,
+    data: &[u8],
+) -> Result<Vec<u8>, String> {
+    // Check the size before decoding: an image may declare any size.
+    let info = jxr::info(data).map_err(|error| error.to_string())?;
+    check_jpeg_xr(pixel, info)?;
+    if info.width.abs_diff(width) > JPEG_XR_SLACK || info.height.abs_diff(height) > JPEG_XR_SLACK {
+        return Err(format!(
+            "a JPEG XR image of {} × {} pixels for a subblock of {width} × {height}",
+            info.width, info.height
+        ));
+    }
+    let bytes = expected_bytes(pixel, info.width, info.height)?;
+    let image = jxr::decode(data, bytes as u64).map_err(|error| error.to_string())?;
+    if (info.width, info.height) == (width, height) {
+        return Ok(image.pixels);
+    }
+    debug!(
+        "a JPEG XR image of {} × {} pixels in a CZI subblock of {width} × {height}",
+        info.width, info.height
+    );
+    let mut out = allocate(expected_bytes(pixel, width, height)?)?;
+    let bytes = pixel.bytes_per_pixel();
+    let (from, to) = (info.width as usize * bytes, width as usize * bytes);
+    let common = from.min(to);
+    for (out, row) in out
+        .chunks_exact_mut(to)
+        .zip(image.pixels.chunks_exact(from))
+    {
+        out[..common].copy_from_slice(&row[..common]);
     }
     Ok(out)
 }
@@ -578,6 +667,81 @@ mod tests {
         // Extra bytes after uncompressed pixels are ignored.
         let stored = decompress(Compression::None, PixelType::Gray8, 2, 1, &[5, 6, 7]).unwrap();
         assert_eq!(stored.data, [5, 6]);
+    }
+
+    /// An image a little larger or smaller than its subblock is cropped or
+    /// padded; a size that has nothing to do with it is damage.
+    #[test]
+    fn jpeg_xr_images_fit_their_subblocks() {
+        use crate::formats::jxr::vectors::Vector;
+        for (name, pixel) in [
+            ("grey8_lossless_spatial", PixelType::Gray8),
+            ("grey16_lossless", PixelType::Gray16),
+            ("rgb8_lossless", PixelType::Bgr24),
+            ("rgb16_lossless", PixelType::Bgr48),
+        ] {
+            let vector = Vector::named(name);
+            let (file, input) = (vector.file(), vector.input());
+            let decode = |w, h| decompress(Compression::JpegXr, pixel, w, h, &file);
+            let (w, h) = (vector.width, vector.height);
+            let exact = decode(w, h).unwrap();
+            assert!(exact.data == input && exact.rgb_order, "{name}");
+            let row = w as usize * pixel.bytes_per_pixel();
+            for (dw, dh) in [(-3, 0), (0, -2), (-1, -1), (5, 0), (0, 64), (64, -4)] {
+                let (w2, h2) = (w.strict_add_signed(dw), h.strict_add_signed(dh));
+                let fitted = decode(w2, h2).unwrap().data;
+                let row2 = w2 as usize * pixel.bytes_per_pixel();
+                assert_eq!(fitted.len(), row2 * h2 as usize);
+                for (y, fitted) in fitted.chunks_exact(row2).enumerate() {
+                    let mut expected = vec![0; row2];
+                    if let Some(row) = input.chunks_exact(row).nth(y) {
+                        let common = row.len().min(row2);
+                        expected[..common].copy_from_slice(&row[..common]);
+                    }
+                    assert!(fitted == expected, "{name} {w2} × {h2} row {y}");
+                }
+            }
+            assert!(decode(w + 65, h).is_err());
+            assert!(decode(w, h + 65).is_err());
+            // Other pixels than the image has.
+            let other = match pixel {
+                PixelType::Gray8 => PixelType::Gray16,
+                _ => PixelType::Gray8,
+            };
+            let error = decompress(Compression::JpegXr, other, w, h, &file).unwrap_err();
+            assert!(error.contains(other.name()), "{error}");
+        }
+        for data in [&b"nope"[..], &[]] {
+            let error = decompress(Compression::JpegXr, PixelType::Gray8, 4, 4, data);
+            assert!(error.unwrap_err().contains("JPEG XR"));
+        }
+        // Colour is BGR in the file and RGB here; both become RGB.
+        let vector = Vector::named("rgb16_lossless");
+        let pixels = (vector.width * vector.height) as usize;
+        let stored = decompress(
+            Compression::JpegXr,
+            PixelType::Bgr48,
+            vector.width,
+            vector.height,
+            &vector.file(),
+        )
+        .unwrap();
+        let wide = convert(
+            &stored.data,
+            stored.rgb_order,
+            PixelType::Bgr48,
+            pixels,
+            target(3, SampleType::U16),
+        )
+        .unwrap();
+        for (sample, expected) in wide
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(vector.input().as_chunks::<2>().0)
+        {
+            assert_eq!(u16::from_ne_bytes(*sample), u16::from_le_bytes(*expected));
+        }
     }
 
     #[test]

@@ -25,10 +25,11 @@
 //!   the stored size does not match the level exactly.
 //! - The label, slide preview and thumbnail attachments, as associated
 //!   images.
-//! - Uncompressed, JPEG, LZW, zstd and zstd-with-header data (HiLo byte
-//!   packing included). JPEG XR, which Zeiss slide scanners use by
-//!   default, has no decoder in eov (nor in OpenSlide): such a file is
-//!   refused when it opens, saying so.
+//! - Uncompressed, JPEG, JPEG XR (which Zeiss slide scanners use by
+//!   default), LZW, zstd and zstd-with-header data (HiLo byte packing
+//!   included). JPEG XR images are grey or colour of 8 or 16 bits; other
+//!   ones are refused when the file opens, by the first subblock of each
+//!   channel.
 
 mod associated;
 mod decode;
@@ -39,12 +40,13 @@ mod reader;
 mod tests;
 mod zisraw;
 
-use self::decode::Target;
+use self::decode::{Compression, Target};
 use self::layout::Layout;
 use self::metadata::Metadata;
 use self::reader::CziReader;
 use self::zisraw::Container;
 use super::Claim;
+use super::jxr::{self, JxrError};
 use super::raster::{self, RasterKind, RasterLevel, RasterSlide};
 use crate::channels::{ChannelInfo, ChannelStats, SampleType};
 use crate::ome_tiff::tiff::PositionalFile;
@@ -149,6 +151,7 @@ impl Parsed {
         for note in &layout.notes {
             warn!("CZI: {note}");
         }
+        check_jpeg_xr(&container, &layout)?;
         let metadata = match zisraw::metadata_xml(&container, &header) {
             Ok(Some(xml)) => metadata::parse(&xml).unwrap_or_else(|error| {
                 warn!("CZI metadata is unreadable: {error}");
@@ -239,6 +242,43 @@ impl Parsed {
         slide.associated_images = associated.iter().map(|image| image.listing()).collect();
         slide
     }
+}
+
+/// Most bytes of a subblock read for its JPEG XR headers.
+const JPEG_XR_HEAD_BYTES: u64 = 64 << 10;
+
+/// Refuses JPEG XR images that eov does not decode, as the headers of the
+/// first such subblock of each channel and pixel type say: a file's
+/// subblocks are written with the same settings. What cannot be read is
+/// damage, which fails only the reads of that subblock.
+fn check_jpeg_xr(container: &Container, layout: &Layout) -> Result<()> {
+    let mut seen = BTreeSet::new();
+    for block in &layout.blocks {
+        if block.compression != Compression::JpegXr
+            || !seen.insert((block.channel, block.pixel.code()))
+        {
+            continue;
+        }
+        let head = zisraw::subblock_data(
+            container,
+            block.position,
+            block.pixel.code(),
+            block.compression.code(),
+        )
+        .and_then(|data| {
+            let length = data.len.min(JPEG_XR_HEAD_BYTES);
+            Ok(container.file.read_vec_at(data.offset, length)?)
+        });
+        let refused = match head.as_deref().map(jxr::info) {
+            Ok(Ok(info)) => decode::check_jpeg_xr(block.pixel, info).err(),
+            Ok(Err(error @ JxrError::Unsupported(_))) => Some(error.to_string()),
+            Ok(Err(JxrError::Invalid(_))) | Err(_) => None,
+        };
+        if let Some(reason) = refused {
+            return Err(Error::Unsupported(reason));
+        }
+    }
+    Ok(())
 }
 
 /// What the slide's pixels are, what each file channel's blocks decode to,

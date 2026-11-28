@@ -18,29 +18,6 @@ fn hex(digest: impl AsRef<[u8]>) -> String {
         .collect()
 }
 
-fn vector(name: &str) -> &'static Vector {
-    VECTORS.iter().find(|vector| vector.name == name).unwrap()
-}
-
-/// The pixels the vectors were made from.
-fn input(vector: &Vector) -> Vec<u8> {
-    let mut out = Vec::new();
-    for y in 0..vector.height {
-        for x in 0..vector.width {
-            for c in 0..u32::from(vector.components) {
-                if vector.bits == 8 {
-                    let value = x * 5 + y * 3 + c * 50 + 2 * ((x ^ y) & 7) + ((x * y) >> 4);
-                    out.push(value as u8);
-                } else {
-                    let value = x * 300 + y * 210 + c * 9000 + x * y * 7 + 5 * ((x ^ y) & 15);
-                    out.extend_from_slice(&(value as u16).to_le_bytes());
-                }
-            }
-        }
-    }
-    out
-}
-
 /// Where the codestream starts in a file.
 fn codestream_at(file: &[u8]) -> usize {
     file.windows(8)
@@ -51,7 +28,7 @@ fn codestream_at(file: &[u8]) -> usize {
 #[test]
 fn vectors_decode_as_the_reference_decodes_them() {
     for vector in VECTORS {
-        let file = vector.bytes();
+        let file = vector.file();
         let info = info(&file).unwrap_or_else(|error| panic!("{}: {error}", vector.name));
         assert_eq!(
             info,
@@ -73,7 +50,7 @@ fn vectors_decode_as_the_reference_decodes_them() {
             vector.name
         );
         assert_eq!(
-            image.pixels == input(vector),
+            image.pixels == vector.input(),
             vector.lossless,
             "{}",
             vector.name
@@ -170,12 +147,12 @@ fn hard_tiles_are_images_of_their_own() {
             "adb374e38a5bf8be2716cd4d1579af2918b8793366182ce00464c0a5bfa82d97",
         ),
     ] {
-        let mut file = vector(name).bytes();
+        let mut file = Vector::named(name).file();
         let at = codestream_at(&file);
         file[at + 8] |= 8;
         let image = decode(&file, MANY).unwrap();
         assert_eq!(hex(Sha256::digest(&image.pixels)), digest, "{name}");
-        assert_ne!(digest, vector(name).digest, "{name}");
+        assert_ne!(digest, Vector::named(name).digest, "{name}");
     }
 }
 
@@ -214,8 +191,8 @@ fn margins_crop_the_coded_samples() {
         "rgb8_422",
         "rgb16_lossy",
     ] {
-        let vector = vector(name);
-        let file = vector.bytes();
+        let vector = Vector::named(name);
+        let file = vector.file();
         let coded = |size: u32| size.next_multiple_of(16);
         let (width, height) = (coded(vector.width), coded(vector.height));
         let whole = decode(&windowed(&file, width, height, [0; 4]), MANY).unwrap();
@@ -256,13 +233,16 @@ fn hd_photo_is_decoded_without_overlaps_only() {
         ("grey8_lossy", false),
         ("rgb8_lossy_tiles_spatial", false),
     ] {
-        let mut file = vector(name).bytes();
+        let mut file = Vector::named(name).file();
         let at = codestream_at(&file);
         file[at + 8] &= !7;
         match decode(&file, MANY) {
             Ok(image) => {
                 assert!(readable, "{name}");
-                assert_eq!(hex(Sha256::digest(&image.pixels)), vector(name).digest);
+                assert_eq!(
+                    hex(Sha256::digest(&image.pixels)),
+                    Vector::named(name).digest
+                );
             }
             Err(JxrError::Unsupported(what)) => {
                 assert!(!readable && what.contains("HD Photo"), "{name}: {what}");
@@ -276,7 +256,7 @@ fn hd_photo_is_decoded_without_overlaps_only() {
 #[test]
 fn unsupported_features_are_named() {
     let refused = |name: &str, offset: usize, byte: u8| -> String {
-        let mut file = vector(name).bytes();
+        let mut file = Vector::named(name).file();
         let at = codestream_at(&file);
         file[at + offset] = byte;
         let error = info(&file).expect_err(name);
@@ -324,7 +304,7 @@ fn unsupported_features_are_named() {
         (16, 0x04),
         (9, 0x47),
     ] {
-        let mut file = vector("grey8_lossy").bytes();
+        let mut file = Vector::named("grey8_lossy").file();
         let at = codestream_at(&file);
         file[at + offset] = byte;
         assert!(
@@ -336,8 +316,8 @@ fn unsupported_features_are_named() {
 
 #[test]
 fn sizes_are_limited() {
-    let vector = vector("grey16_lossless");
-    let file = vector.bytes();
+    let vector = Vector::named("grey16_lossless");
+    let file = vector.file();
     let bytes = u64::from(vector.width * vector.height) * 2;
     assert!(decode(&file, bytes).is_ok());
     assert!(matches!(
@@ -365,7 +345,7 @@ fn sizes_are_limited() {
 #[test]
 fn truncated_files_fail() {
     for vector in VECTORS {
-        let file = vector.bytes();
+        let file = vector.file();
         let pixels = decode(&file, MANY).unwrap().pixels;
         let mut complete = 0;
         for length in 0..file.len() {
@@ -388,7 +368,7 @@ fn truncated_files_fail() {
 /// runs longer.
 #[test]
 fn mutated_files_never_panic() {
-    let mut seeds: Vec<Vec<u8>> = VECTORS.iter().map(Vector::bytes).collect();
+    let mut seeds: Vec<Vec<u8>> = VECTORS.iter().map(Vector::file).collect();
     seeds.extend((1000..1030).map(|seed| random_image(seed, 3, true).1));
     let rounds: u64 = std::env::var("EOV_JXR_FUZZ")
         .ok()
@@ -440,7 +420,7 @@ fn mutated_files_never_panic() {
 #[test]
 fn junk_never_panics() {
     let mut random = Random::new(77);
-    let file = vector("grey8_lossy").bytes();
+    let file = Vector::named("grey8_lossy").file();
     let at = codestream_at(&file);
     for _ in 0..2000 {
         // After valid headers, or after the container only.

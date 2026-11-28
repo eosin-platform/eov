@@ -1,26 +1,32 @@
 //! Images made with Microsoft's encoder (JxrEncApp 1.2, package
-//! libjxr-tools) and what its decoder (JxrDecApp) makes of them. Every
-//! image was made from the pixels of `input` in the tests, in a TIFF or BMP
-//! file, with the options in the comment.
+//! libjxr-tools) and what its decoder (JxrDecApp) makes of them, for tests.
+//! Every image was made from the pixels of [`Vector::input`], in a TIFF or
+//! BMP file, with the options in the comment.
 
 /// An image and what it decodes to.
-pub(super) struct Vector {
+pub(crate) struct Vector {
     pub name: &'static str,
     pub width: u32,
     pub height: u32,
     pub bits: u16,
     pub components: u16,
-    /// Whether the decoded pixels are those of `input`.
+    /// Whether the decoded pixels are the input.
     pub lossless: bool,
     /// SHA-256 of the decoded samples, interleaved (grey, or red, green and
     /// blue) and little-endian.
     pub digest: &'static str,
     /// The file, in hexadecimal.
-    pub file: &'static str,
+    file: &'static str,
 }
 
 impl Vector {
-    pub(super) fn bytes(&self) -> Vec<u8> {
+    /// The vector named `name`.
+    pub(crate) fn named(name: &str) -> &'static Self {
+        VECTORS.iter().find(|vector| vector.name == name).unwrap()
+    }
+
+    /// The JPEG XR file.
+    pub(crate) fn file(&self) -> Vec<u8> {
         let digit = |b: u8| (b as char).to_digit(16).expect("hexadecimal") as u8;
         self.file
             .as_bytes()
@@ -30,9 +36,29 @@ impl Vector {
             .map(|[high, low]| digit(*high) << 4 | digit(*low))
             .collect()
     }
+
+    /// The pixels the image was made from, interleaved (grey, or red, green
+    /// and blue) and little-endian.
+    pub(crate) fn input(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for y in 0..self.height {
+            for x in 0..self.width {
+                for c in 0..u32::from(self.components) {
+                    if self.bits == 8 {
+                        let value = x * 5 + y * 3 + c * 50 + 2 * ((x ^ y) & 7) + ((x * y) >> 4);
+                        out.push(value as u8);
+                    } else {
+                        let value = x * 300 + y * 210 + c * 9000 + x * y * 7 + 5 * ((x ^ y) & 15);
+                        out.extend_from_slice(&(value as u16).to_le_bytes());
+                    }
+                }
+            }
+        }
+        out
+    }
 }
 
-pub(super) static VECTORS: &[Vector] = &[
+pub(crate) static VECTORS: &[Vector] = &[
     Vector {
         name: "grey8_1x1",
         // JxrEncApp -i in.tif -o out.jxr -c 2 -q 1
