@@ -2828,7 +2828,7 @@ msgstr ""
 #. not an address such as omero://server/image/1.
 #: app/src/open_address.rs:51
 msgid "{} is not the address of a slide (scheme://…)"
-msgstr "{} ليس عنوان شريحة (scheme://…)"
+msgstr "‏{} ليس عنوان شريحة (scheme://…)"
 
 #: app/src/open_address.rs:57
 msgid "No installed plugin opens {} addresses"
