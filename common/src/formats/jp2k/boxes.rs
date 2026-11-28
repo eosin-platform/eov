@@ -9,6 +9,7 @@ use std::ops::Range;
 const SIGNATURE: [u8; 12] = [0, 0, 0, 12, b'j', b'P', b' ', b' ', 0x0D, 0x0A, 0x87, 0x0A];
 
 /// SOC and SIZ: how a codestream starts.
+#[cfg(test)]
 const CODESTREAM: [u8; 4] = [0xFF, 0x4F, 0xFF, 0x51];
 
 /// What the components of an image are, according to the JP2 file.
@@ -37,6 +38,7 @@ pub(super) struct File<'a> {
 }
 
 /// Whether `data` starts like a JPEG 2000 codestream or a JP2 file.
+#[cfg(test)]
 pub(super) fn is_jpeg_2000(data: &[u8]) -> bool {
     data.starts_with(&CODESTREAM) || data.starts_with(&SIGNATURE)
 }

@@ -142,6 +142,7 @@ impl Jp2kInfo {
 }
 
 /// Whether `data` starts like a JPEG 2000 codestream or a JP2 file.
+#[cfg(test)]
 pub(crate) fn is_jpeg_2000(data: &[u8]) -> bool {
     boxes::is_jpeg_2000(data)
 }
@@ -287,6 +288,7 @@ impl Component {
 
 impl Jp2kImage {
     /// Samples of the image, as [`decode`] counts them.
+    #[cfg(test)]
     pub(crate) fn samples(&self) -> u64 {
         u64::from(self.width) * u64::from(self.height) * self.components.len() as u64
     }
@@ -395,6 +397,7 @@ impl Jp2kImage {
 
     /// Component `index` as 16-bit samples at the image's resolution, with
     /// the values as they are (12-bit samples reach 4095).
+    #[cfg(test)]
     pub(crate) fn to_u16(&self, index: usize) -> Result<Vec<u16>> {
         if self.components.get(index).is_some_and(|c| c.signed) {
             return Err(format!("component {index} has signed samples"));
@@ -408,6 +411,7 @@ impl Jp2kImage {
 
     /// Component `index`, which may be signed, as 16-bit samples at the
     /// image's resolution, with the values as they are.
+    #[cfg(test)]
     pub(crate) fn to_i16(&self, index: usize) -> Result<Vec<i16>> {
         let component = self
             .components
