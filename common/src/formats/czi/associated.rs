@@ -222,8 +222,9 @@ impl Embedded {
             .enumerate()
             .filter_map(|(index, entry)| {
                 let factor = factor_of(entry.x?, entry.y?)?;
-                let decodable = PixelType::from_code(entry.pixel_type).is_some()
-                    && Compression::from_code(entry.compression).is_some()
+                let pixel = PixelType::from_code(entry.pixel_type)?;
+                let decodable = Compression::from_code(entry.compression)
+                    .is_some_and(|c| c != Compression::JpegXr || decode::jpeg_xr_decodes(pixel))
                     && entry.file_part == 0;
                 decodable.then_some((index, entry, factor))
             })

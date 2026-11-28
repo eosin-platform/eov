@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::WsiFile;
+use crate::formats::jxr::vectors::Vector;
 use crate::formats::raster::{LevelRect, Plane};
 use crate::openslide::OpenSlide;
 use crate::wsi::AlphaMode;
@@ -965,7 +966,39 @@ fn unreadable_files_say_why() {
             Ok(_) => panic!("{name}: opened"),
         }
     };
-    check("jxr.czi", &build(&[sub(1, 4)], "", &[]), "JPEG XR");
+    check(
+        "jxr-float.czi",
+        &build(&[sub(2, 4)], "", &[]),
+        "JPEG XR-compressed Gray32Float",
+    );
+    check(
+        "jxr-bgra.czi",
+        &build(&[sub(9, 4)], "", &[]),
+        "JPEG XR-compressed Bgra32",
+    );
+    // JPEG XR images eov does not decode: samples of another kind (the
+    // codestream's 12th byte has the bit depth), other components than the
+    // subblock's pixel type.
+    let mut signed = Vector::named("grey16_lossless").file();
+    let at = signed.windows(8).position(|b| b == b"WMPHOTO\0").unwrap();
+    signed[at + 11] = 0x03;
+    let holding = |pixel: i32, data: Vec<u8>| {
+        build(
+            &[Sub::new(pixel, 4, (0, 23, 23), (0, 19, 19), data).dim("C", 0)],
+            "",
+            &[],
+        )
+    };
+    check(
+        "jxr-signed.czi",
+        &holding(1, signed),
+        "signed 16-bit samples",
+    );
+    check(
+        "jxr-other.czi",
+        &holding(1, Vector::named("rgb8_lossless").file()),
+        "3 components of 8 bits for Gray16",
+    );
     check(
         "complex.czi",
         &build(&[sub(10, 0)], "", &[]),
@@ -1039,6 +1072,218 @@ fn damaged_subblocks_fail_only_their_reads() {
         .read_channel(0, Plane::default(), 0, bad, &mut out)
         .unwrap_err();
     assert!(error.to_string().contains("subblock 1"), "{error}");
+}
+
+/// The same with JPEG XR: whether its data is cut short, no image at all,
+/// or an image of quite another size.
+#[test]
+fn damaged_jpeg_xr_subblocks_fail_only_their_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let vector = Vector::named("grey16_lossless");
+    let file = vector.file();
+    let (w, h) = (vector.width as i32, vector.height as i32);
+    // The width (minus 1) is the 13th and 14th byte of the codestream.
+    let mut wide = file.clone();
+    let at = wide.windows(8).position(|b| b == b"WMPHOTO\0").unwrap();
+    wide[at + 13] = 199;
+    for (name, bad, expected) in [
+        ("cut", file[..file.len() - 40].to_vec(), "cut short"),
+        ("junk", b"no image".to_vec(), "not a JPEG XR file"),
+        ("size", wide, "200 × 19 pixels for a subblock of 23 × 19"),
+    ] {
+        // The first subblock is the one the file is judged by.
+        for (position, first) in [(0, &bad), (1, &file)] {
+            let second = if position == 0 { &file } else { &bad };
+            let tile = |m: i32, data: &[u8]| {
+                Sub::new(1, 4, (m * w, w, w), (0, h, h), data.to_vec())
+                    .dim("C", 0)
+                    .dim("M", m)
+            };
+            let path = write(
+                &dir,
+                &format!("{name}{position}.czi"),
+                &build(&[tile(0, first), tile(1, second)], "<ImageDocument/>", &[]),
+            );
+            let slide = slide_of(&path);
+            let rect = |m: i32| LevelRect {
+                x: (m * w) as u64,
+                y: 0,
+                width: vector.width,
+                height: vector.height,
+            };
+            let mut out = vec![0u8; rect(0).pixels() * 2];
+            let mut read = |m: i32| {
+                let plane = Plane::default();
+                let result = slide.reader.read_channel(0, plane, 0, rect(m), &mut out);
+                result.map(|()| out.clone())
+            };
+            let error = read(position).unwrap_err().to_string();
+            assert!(error.contains(&format!("subblock {position}")), "{error}");
+            assert!(error.contains(expected), "{name}: {error}");
+            let good = read(1 - position).unwrap();
+            let expected: Vec<u8> = vector
+                .input()
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .flat_map(|b| u16::from_le_bytes(*b).to_ne_bytes())
+                .collect();
+            assert!(good == expected, "{name}");
+        }
+    }
+}
+
+/// A file with one subblock: `vector` as `pixel` pixels, of channel `c`.
+fn jpeg_xr_sub(vector: &Vector, pixel: i32, c: i32) -> Sub {
+    let (w, h) = (vector.width as i32, vector.height as i32);
+    Sub::new(pixel, 4, (0, w, w), (0, h, h), vector.file()).dim("C", c)
+}
+
+#[test]
+fn jpeg_xr_subblocks_decode() {
+    let dir = tempfile::tempdir().unwrap();
+    let whole = |vector: &Vector| LevelRect {
+        x: 0,
+        y: 0,
+        width: vector.width,
+        height: vector.height,
+    };
+    // Grey, 8 and 16 bits, lossless: the samples the images were made from.
+    for (name, pixel) in [
+        ("grey8_lossless_spatial", 0),
+        ("grey8_lossless_two_overlaps", 0),
+        ("grey16_lossless_spatial", 1),
+        ("grey16_lossless", 1),
+    ] {
+        let vector = Vector::named(name);
+        let path = write(
+            &dir,
+            &format!("{name}.czi"),
+            &build(
+                &[jpeg_xr_sub(vector, pixel, 0)],
+                &metadata_xml(vector.width, vector.height, ""),
+                &[],
+            ),
+        );
+        assert_eq!(claim(&path), Claim::Own);
+        let slide = slide_of(&path);
+        assert_eq!(slide.properties["czi.compressions"], "JPEG XR");
+        let bytes = usize::from(vector.bits / 8);
+        let mut out = vec![0u8; whole(vector).pixels() * bytes];
+        slide
+            .reader
+            .read_channel(0, Plane::default(), 0, whole(vector), &mut out)
+            .unwrap();
+        if vector.bits == 16 {
+            for sample in out.as_chunks_mut::<2>().0 {
+                *sample = u16::from_ne_bytes(*sample).to_le_bytes();
+            }
+        }
+        assert!(out == vector.input(), "{name}");
+        // And through the whole application.
+        assert_eq!(WsiFile::open(&path).unwrap().channels().unwrap().len(), 1);
+    }
+
+    // Colour. OpenSlide does not read JPEG XR, so eov does.
+    for (name, pixel, bytes) in [("rgb8_lossless", 3, 1), ("rgb16_lossless", 4, 2)] {
+        let vector = Vector::named(name);
+        let path = write(
+            &dir,
+            &format!("{name}.czi"),
+            &build(
+                &[jpeg_xr_sub(vector, pixel, 0)],
+                &metadata_xml(vector.width, vector.height, ""),
+                &[],
+            ),
+        );
+        assert_eq!(claim(&path), Claim::Fallback);
+        assert!(OpenSlide::open(&path).is_err());
+        let wsi = WsiFile::open(&path).unwrap();
+        assert!(wsi.channels().is_none());
+        let rgba = wsi
+            .read_region(0, 0, 0, vector.width, vector.height)
+            .unwrap();
+        // The high bytes of 16-bit components.
+        let expected: Vec<u8> = vector
+            .input()
+            .chunks_exact(3 * bytes)
+            .flat_map(|px| [px[bytes - 1], px[2 * bytes - 1], px[3 * bytes - 1], 255])
+            .collect();
+        assert!(rgba == expected, "{name}");
+    }
+
+    // 16-bit colour next to a grey channel is three channels: all 16 bits,
+    // red first.
+    let vector = Vector::named("rgb16_lossless");
+    let grey = grey16(vector.width, vector.height, |x, y| (x * y) as u16);
+    let (w, h) = (vector.width as i32, vector.height as i32);
+    let path = write(
+        &dir,
+        "both.czi",
+        &build(
+            &[
+                Sub::new(1, 0, (0, w, w), (0, h, h), grey).dim("C", 0),
+                jpeg_xr_sub(vector, 4, 1),
+            ],
+            &metadata_xml(vector.width, vector.height, ""),
+            &[],
+        ),
+    );
+    let slide = slide_of(&path);
+    let samples: Vec<u16> = vector
+        .input()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| u16::from_le_bytes(*b))
+        .collect();
+    for component in 0..3 {
+        let expected: Vec<u16> = samples.iter().skip(component).step_by(3).copied().collect();
+        let values = read_all(&slide, 0, 0, 0, 1 + component as u32);
+        assert!(values == expected, "component {component}");
+    }
+}
+
+/// A mosaic with a pyramid, JPEG XR-compressed with loss: reads of any
+/// rectangle show the tiles where they belong.
+#[test]
+fn jpeg_xr_mosaics_place_their_tiles() {
+    let dir = tempfile::tempdir().unwrap();
+    let vector = Vector::named("grey16_lossy_tiles");
+    let (w, h) = (vector.width as i32, vector.height as i32);
+    let tile = |m: i32, x: i32, y: i32| {
+        Sub::new(1, 4, (x, w, w), (y, h, h), vector.file())
+            .dim("C", 0)
+            .dim("M", m)
+    };
+    let low = Sub::new(1, 4, (0, 2 * w, w), (0, 2 * h, h), vector.file()).dim("C", 0);
+    // The second tile lies over the first by 8 columns.
+    let subs = [
+        tile(0, 0, 0),
+        tile(1, w - 8, 0),
+        tile(2, 0, h),
+        tile(3, w - 8, h),
+        low,
+    ];
+    let path = write(&dir, "mosaic.czi", &build(&subs, "<ImageDocument/>", &[]));
+    let slide = slide_of(&path);
+    assert_eq!(slide.levels.len(), 2);
+    let decoded = crate::formats::jxr::decode(&vector.file(), 1 << 20).unwrap();
+    let pixel = |x: i32, y: i32| {
+        let at = (y * w + x) as usize * 2;
+        u16::from_le_bytes([decoded.pixels[at], decoded.pixels[at + 1]])
+    };
+    let values = read_all(&slide, 0, 0, 0, 0);
+    let width = slide.levels[0].width as i32;
+    for y in 0..2 * h {
+        for x in 0..2 * w - 8 {
+            let column = if x < w - 8 { x } else { x - (w - 8) };
+            let expected = pixel(column, y % h);
+            assert_eq!(values[(y * width + x) as usize], expected, "({x}, {y})");
+        }
+    }
+    let values = read_all(&slide, 1, 0, 0, 0);
+    assert_eq!(values[5 * slide.levels[1].width as usize + 9], pixel(9, 5));
 }
 
 #[test]
@@ -1321,9 +1566,19 @@ fn openslide_does_not_open_fluorescence() {
 fn mutated_files_never_panic() {
     let dir = tempfile::tempdir().unwrap();
     // One small file of each kind, mutated many times.
+    let jpeg_xr = |name: &str, pixel: i32, c: i32| jpeg_xr_sub(Vector::named(name), pixel, c);
     let seeds = [
         fluorescence(),
         brightfield(3, true),
+        build(
+            &[
+                jpeg_xr("grey16_lossy_tiles", 1, 0),
+                jpeg_xr("grey8_lossy", 0, 1),
+                jpeg_xr("rgb8_420", 3, 2),
+            ],
+            &metadata_xml(48, 48, "<SizeC>3</SizeC>"),
+            &[],
+        ),
         build(
             &[Sub::new(
                 1,
@@ -1363,7 +1618,7 @@ fn mutated_files_never_panic() {
         .and_then(|rounds| rounds.parse().ok())
         .unwrap_or(400);
     for round in 0..rounds {
-        let mut bytes = seeds[(round % 3) as usize].clone();
+        let mut bytes = seeds[round as usize % seeds.len()].clone();
         let edits = 1 + next() % 6;
         for _ in 0..edits {
             let at = (next() % bytes.len() as u64) as usize;
@@ -1443,20 +1698,8 @@ fn mutated_files_never_panic() {
 #[test]
 #[ignore]
 fn real_samples() {
-    let Some(dir) = std::env::var_os("EOV_CZI_SAMPLES") else {
-        return;
-    };
     let out = std::env::var_os("EOV_CZI_OUT").map(PathBuf::from);
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
-        .unwrap()
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("czi"))
-        })
-        .collect();
-    paths.sort();
-    for path in paths {
+    for path in samples() {
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         println!("== {}", path.display());
         println!("claim: {:?}", claim(&path));
@@ -1467,7 +1710,7 @@ fn real_samples() {
             ),
             Err(error) => println!("OpenSlide: {error}"),
         }
-        let parsed = match inspect(&path) {
+        let parsed = match Parsed::read(&path) {
             Ok(parsed) => parsed,
             Err(error) => {
                 println!("parse: {error}");
@@ -1553,6 +1796,25 @@ fn real_samples() {
                             pixels,
                         },
                     );
+                    // The middle of every finer level.
+                    let wsi = WsiFile::open(&path).unwrap();
+                    for level in 0..level {
+                        let info = wsi.level(level).unwrap().clone();
+                        let (w, h) = (info.width.min(1200) as u32, info.height.min(800) as u32);
+                        let at = |size: u64, part: u32| {
+                            ((size - u64::from(part)) as f64 / 2.0 * info.downsample) as i64
+                        };
+                        let (x, y) = (at(info.width, w), at(info.height, h));
+                        let pixels = wsi.read_region(x, y, level, w, h).unwrap();
+                        save(
+                            &out.join(format!("{name}-middle{level}.png")),
+                            &crate::imaging::RgbaImageData {
+                                width: w as usize,
+                                height: h as usize,
+                                pixels,
+                            },
+                        );
+                    }
                 }
             }
             Err(error) => println!("open: {error}"),
@@ -1560,32 +1822,199 @@ fn real_samples() {
     }
 }
 
-/// The structure of a CZI whatever its compression (JPEG XR subblocks are
-/// taken for uncompressed ones, so only the structure is meaningful).
-fn inspect(path: &std::path::Path) -> Result<Parsed> {
-    let file = PositionalFile::open(path)?;
-    let container = Container::whole(&file);
-    let header = zisraw::file_header(&container)?;
-    let mut entries = zisraw::directory(&container, &header, zisraw::MAX_ENTRIES)?;
-    for entry in &mut entries {
-        if entry.compression == 4 {
-            entry.compression = 0;
-        }
+/// The paths of the CZI files in `EOV_CZI_SAMPLES`.
+fn samples() -> Vec<PathBuf> {
+    let Some(dir) = std::env::var_os("EOV_CZI_SAMPLES") else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("czi"))
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// The correlation of two series of samples and their mean difference.
+fn compare(pairs: &[(f64, f64)]) -> (f64, f64) {
+    let n = pairs.len() as f64;
+    let mean = |f: fn(&(f64, f64)) -> f64| pairs.iter().map(f).sum::<f64>() / n;
+    let (ma, mb) = (mean(|p| p.0), mean(|p| p.1));
+    let (mut ab, mut aa, mut bb, mut difference) = (0.0, 0.0, 0.0, 0.0);
+    for (a, b) in pairs {
+        ab += (a - ma) * (b - mb);
+        aa += (a - ma).powi(2);
+        bb += (b - mb).powi(2);
+        difference += (a - b).abs();
     }
-    let layout = layout::build(&entries)?;
-    let metadata = zisraw::metadata_xml(&container, &header)?
-        .map(|xml| metadata::parse(&xml).map_err(Error::InvalidFormat))
-        .transpose()?
-        .unwrap_or_default();
-    let attachments = zisraw::attachments(&container, &header)?;
-    let associated = associated::find(&file, &attachments);
-    Ok(Parsed {
-        file,
-        header,
-        layout,
-        metadata,
-        associated,
-    })
+    (ab / (aa * bb).sqrt().max(1e-9), difference / n)
+}
+
+/// Set `EOV_CZI_SAMPLES` to check that real grey slides are consistent:
+/// each level shows what the one above it shows, averaged (away from the
+/// ragged border of the mosaic, which pyramids leave out), and mosaic tiles
+/// show the same where they overlap.
+#[test]
+#[ignore]
+fn real_samples_are_consistent() {
+    for path in samples() {
+        println!("== {}", path.display());
+        let slide = slide_of(&path);
+        let RasterKind::Channels { channels, .. } = &slide.kind else {
+            println!("colour");
+            continue;
+        };
+        let read = |level: usize, channel: usize, rect: LevelRect| -> Vec<u16> {
+            let mut bytes = vec![0u8; rect.pixels() * 2];
+            slide
+                .reader
+                .read_channel(
+                    level as u32,
+                    Plane::default(),
+                    channel as u32,
+                    rect,
+                    &mut bytes,
+                )
+                .unwrap();
+            bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| u16::from_ne_bytes(*b))
+                .collect()
+        };
+        for channel in 0..channels.len() {
+            for level in 1..slide.levels.len() {
+                let (fine, coarse) = (&slide.levels[level - 1], &slide.levels[level]);
+                let side = 256u64.min(coarse.width / 2).min(coarse.height / 2);
+                let mut worst = 1.0f64;
+                let mut difference = 0.0;
+                let (mut windows, mut with_content) = (0, 0);
+                for step in 0..9u64 {
+                    let place =
+                        |size: u64, step: u64| size / 20 + (size * 9 / 10 - side) * step / 2;
+                    let x = place(coarse.width, step % 3);
+                    let y = place(coarse.height, step / 3);
+                    if 2 * (x + side) > fine.width || 2 * (y + side) > fine.height {
+                        continue;
+                    }
+                    let rect = |x: u64, y: u64, side: u64| LevelRect {
+                        x,
+                        y,
+                        width: side as u32,
+                        height: side as u32,
+                    };
+                    let low = read(level, channel, rect(x, y, side));
+                    let high = read(level - 1, channel, rect(2 * x, 2 * y, 2 * side));
+                    let pairs: Vec<(f64, f64)> = (0..side * side)
+                        .map(|i| {
+                            let (px, py) = (i % side, i / side);
+                            let at = |dx: u64, dy: u64| {
+                                let index = (2 * py + dy) * 2 * side + 2 * px + dx;
+                                f64::from(high[index as usize])
+                            };
+                            let mean = (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4.0;
+                            (f64::from(low[i as usize]), mean)
+                        })
+                        .collect();
+                    let (correlation, mean) = compare(&pairs);
+                    let mean_of = |f: fn(&(f64, f64)) -> f64| {
+                        pairs.iter().map(f).sum::<f64>() / pairs.len() as f64
+                    };
+                    let spread = mean_of(|p| p.1 * p.1) - mean_of(|p| p.1).powi(2);
+                    difference += mean;
+                    windows += 1;
+                    // Where there is nothing but noise, levels (compressed
+                    // separately) differ.
+                    if spread.sqrt() > 100.0 {
+                        worst = worst.min(correlation);
+                        with_content += 1;
+                    } else {
+                        assert!(mean < 20.0, "level {level}: {mean}");
+                    }
+                }
+                println!(
+                    "channel {channel} level {level}: {windows} windows ({with_content} with \
+                     content), correlation with the averaged finer level at least {worst:.4}, \
+                     mean difference {:.2}",
+                    difference / f64::from(windows.max(1))
+                );
+                // Levels may lie half a pixel off each other.
+                assert!(worst > 0.85, "level {level}");
+            }
+        }
+
+        // Tiles that overlap, decoded one by one.
+        let parsed = Parsed::read(&path).unwrap();
+        let container = Container::whole(&parsed.file);
+        let tiles: Vec<&layout::Block> = parsed
+            .layout
+            .blocks
+            .iter()
+            .filter(|block| block.factor == 1 && block.channel == 0)
+            .filter(|block| block.pixel == decode::PixelType::Gray16)
+            .collect();
+        let stored = |block: &layout::Block| -> Vec<u16> {
+            let data = zisraw::subblock_data(
+                &container,
+                block.position,
+                block.pixel.code(),
+                block.compression.code(),
+            )
+            .unwrap();
+            let data = parsed.file.read_vec_at(data.offset, data.len).unwrap();
+            let (w, h) = (block.x.stored, block.y.stored);
+            decode::decompress(block.compression, block.pixel, w, h, &data)
+                .unwrap()
+                .data
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| u16::from_le_bytes(*b))
+                .collect()
+        };
+        let (mut checked, mut least, mut sum) = (0, 1.0f64, 0.0);
+        for (index, a) in tiles.iter().enumerate() {
+            for b in &tiles[index + 1..] {
+                let common = |a: zisraw::Span, b: zisraw::Span| {
+                    let start = a.start.max(b.start);
+                    let end = (a.start + i64::from(a.size)).min(b.start + i64::from(b.size));
+                    (start, end)
+                };
+                let (x0, x1) = common(a.x, b.x);
+                let (y0, y1) = common(a.y, b.y);
+                if x1 - x0 < 16 || y1 - y0 < 16 || checked >= 60 {
+                    continue;
+                }
+                let (pa, pb) = (stored(a), stored(b));
+                let value = |pixels: &[u16], block: &layout::Block, x: i64, y: i64| {
+                    let at = (y - block.y.start) * i64::from(block.x.stored) + x - block.x.start;
+                    f64::from(pixels[at as usize])
+                };
+                let pairs: Vec<(f64, f64)> = (y0..y1)
+                    .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+                    .map(|(x, y)| (value(&pa, a, x, y), value(&pb, b, x, y)))
+                    .collect();
+                let (correlation, _) = compare(&pairs);
+                checked += 1;
+                least = least.min(correlation);
+                sum += correlation;
+            }
+        }
+        println!(
+            "{} tiles; {checked} overlaps, correlation at least {least:.3}, {:.3} on average",
+            tiles.len(),
+            sum / f64::from(checked.max(1))
+        );
+        println!(
+            "scenes {:?}, regions {:?}",
+            parsed.layout.scenes, slide.regions
+        );
+    }
 }
 
 /// Saves RGBA pixels as a PNG.

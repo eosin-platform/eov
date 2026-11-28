@@ -186,15 +186,17 @@ pub(super) fn factor_of(x: Span, y: Span) -> Option<u32> {
 fn decodable(entry: &Entry) -> std::result::Result<(PixelType, Compression), String> {
     let pixel = PixelType::from_code(entry.pixel_type)
         .ok_or_else(|| format!("{} pixels", pixel_type_name(entry.pixel_type)))?;
-    let compression =
-        Compression::from_code(entry.compression).ok_or_else(|| match entry.compression {
-            4 => "JPEG XR-compressed image data (the usual compression of Zeiss slide \
-                  scanners; eov has no JPEG XR decoder: convert the file, e.g. to OME-TIFF)"
-                .to_string(),
-            code => format!("image data compressed as {}", compression_name(code)),
-        })?;
+    let compression = Compression::from_code(entry.compression).ok_or_else(|| {
+        format!(
+            "image data compressed as {}",
+            compression_name(entry.compression)
+        )
+    })?;
     if compression == Compression::Jpeg && !matches!(pixel, PixelType::Gray8 | PixelType::Bgr24) {
         return Err(format!("JPEG-compressed {} pixels", pixel.name()));
+    }
+    if compression == Compression::JpegXr && !decode::jpeg_xr_decodes(pixel) {
+        return Err(format!("JPEG XR-compressed {} pixels", pixel.name()));
     }
     if entry.file_part != 0 {
         return Err("subblocks stored in another file (CZI files split into parts)".to_string());
@@ -747,11 +749,30 @@ mod tests {
         assert_eq!(layout.channels.len(), 1, "H=1 is not shown");
         assert_eq!(layout.notes, vec!["H has 2 values; eov shows H=0"]);
 
-        let mut jxr = first.clone();
-        jxr.compression = 4;
-        match build(&[jxr]) {
-            Err(Error::Unsupported(reason)) => assert!(reason.contains("JPEG XR"), "{reason}"),
-            other => panic!("{other:?}"),
+        // JPEG XR holds grey and colour of 8 and 16 bits.
+        for (pixel_type, name) in [
+            (0, None),
+            (1, None),
+            (3, None),
+            (4, None),
+            (2, Some("Gray32Float")),
+            (9, Some("Bgra32")),
+            (12, Some("Gray32")),
+            (13, Some("Gray64")),
+        ] {
+            let mut jxr = first.clone();
+            jxr.compression = 4;
+            jxr.pixel_type = pixel_type;
+            match (build(&[jxr]), name) {
+                (Ok(layout), None) => {
+                    assert_eq!(layout.blocks[0].compression, Compression::JpegXr);
+                }
+                (Err(Error::Unsupported(reason)), Some(name)) => {
+                    assert!(reason.contains("JPEG XR-compressed"), "{reason}");
+                    assert!(reason.contains(name), "{reason}");
+                }
+                (other, _) => panic!("{pixel_type}: {other:?}"),
+            }
         }
         let mut complex = first.clone();
         complex.pixel_type = 10;
