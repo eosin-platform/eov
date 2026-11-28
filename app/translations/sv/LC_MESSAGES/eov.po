@@ -763,96 +763,118 @@ msgstr[1] "{n} tidpunkter: {keys}"
 #. Translators: the name of a file type, as file managers show it (in
 #. the Type column, for example). Aperio, a maker of slide scanners,
 #. stays as it is.
-#: app/src/file_types/mod.rs:231
+#: app/src/file_types/mod.rs:253
 msgctxt "File type"
 msgid "Aperio whole-slide image"
 msgstr "Digitalt preparat (Aperio)"
 
 #. Translators: the name of a file type in file managers. Hamamatsu (a
 #. maker of slide scanners) and NDPI (its format) stay as they are.
-#: app/src/file_types/mod.rs:234
+#: app/src/file_types/mod.rs:256
 msgctxt "File type"
 msgid "Hamamatsu NDPI whole-slide image"
 msgstr "Digitalt preparat (Hamamatsu NDPI)"
 
 #. Translators: the name of a file type in file managers. Hamamatsu (a
 #. maker of slide scanners) and VMS (its format) stay as they are.
-#: app/src/file_types/mod.rs:237
+#: app/src/file_types/mod.rs:259
 msgctxt "File type"
 msgid "Hamamatsu VMS whole-slide image"
 msgstr "Digitalt preparat (Hamamatsu VMS)"
 
 #. Translators: the name of a file type in file managers. Hamamatsu (a
 #. maker of slide scanners) and VMU (its format) stay as they are.
-#: app/src/file_types/mod.rs:240
+#: app/src/file_types/mod.rs:262
 msgctxt "File type"
 msgid "Hamamatsu VMU whole-slide image"
 msgstr "Digitalt preparat (Hamamatsu VMU)"
 
 #. Translators: the name of a file type in file managers. Leica (a
 #. maker of slide scanners) and SCN (its format) stay as they are.
-#: app/src/file_types/mod.rs:243
+#: app/src/file_types/mod.rs:265
 msgctxt "File type"
 msgid "Leica SCN whole-slide image"
 msgstr "Digitalt preparat (Leica SCN)"
 
 #. Translators: the name of a file type in file managers. MIRAX (the
 #. format of 3DHISTECH's slide scanners) stays as it is.
-#: app/src/file_types/mod.rs:246
+#: app/src/file_types/mod.rs:268
 msgctxt "File type"
 msgid "MIRAX whole-slide image"
 msgstr "Digitalt preparat (MIRAX)"
 
 #. Translators: the name of a file type in file managers. Sakura, a
 #. maker of slide scanners, stays as it is.
-#: app/src/file_types/mod.rs:249
+#: app/src/file_types/mod.rs:271
 msgctxt "File type"
 msgid "Sakura whole-slide image"
 msgstr "Digitalt preparat (Sakura)"
 
 #. Translators: the name of a file type in file managers. Ventana, a
 #. maker of slide scanners, stays as it is.
-#: app/src/file_types/mod.rs:252
+#: app/src/file_types/mod.rs:274
 msgctxt "File type"
 msgid "Ventana whole-slide image"
 msgstr "Digitalt preparat (Ventana)"
 
 #. Translators: the name of a file type in file managers. Zeiss (a
 #. maker of slide scanners) and CZI (its format) stay as they are.
-#: app/src/file_types/mod.rs:255
+#: app/src/file_types/mod.rs:277
 msgctxt "File type"
 msgid "Zeiss CZI whole-slide image"
 msgstr "Digitalt preparat (Zeiss CZI)"
 
+#. Translators: the name of a file type in file managers. Olympus (a
+#. maker of slide scanners, now Evident) and VSI (its format) stay as
+#. they are.
+#: app/src/file_types/mod.rs:281
+msgctxt "File type"
+msgid "Olympus VSI whole-slide image"
+msgstr "Digitalt preparat (Olympus VSI)"
+
+#. Translators: the name of a file type in file managers. Leica (a
+#. maker of microscopes) and LIF (its format) stay as they are.
+#: app/src/file_types/mod.rs:284
+msgctxt "File type"
+msgid "Leica LIF microscopy image"
+msgstr "Mikroskopbild (Leica LIF)"
+
+#. Translators: the name of a file type in file managers. Philips (a
+#. maker of slide scanners) and iSyntax (its format) stay as they are.
+#: app/src/file_types/mod.rs:287
+msgctxt "File type"
+msgid "Philips iSyntax whole-slide image"
+msgstr "Digitalt preparat (Philips iSyntax)"
+
 #. Translators: the name of a file type in file managers. Akoya (a
 #. maker of slide scanners) and QPTIFF (its format) stay as they are.
-#: app/src/file_types/mod.rs:258
+#: app/src/file_types/mod.rs:290
 msgctxt "File type"
 msgid "Akoya QPTIFF whole-slide image"
 msgstr "Digitalt preparat (Akoya QPTIFF)"
 
 #. Translators: the name of a file type in file managers. BigTIFF, the
 #. variant of TIFF for very large images, stays as it is.
-#: app/src/file_types/mod.rs:261
+#: app/src/file_types/mod.rs:293
 msgctxt "File type"
 msgid "BigTIFF image"
 msgstr "BigTIFF-bild"
 
 #. Translators: the kind of program, under its name in application menus.
-#: app/src/file_types/mod.rs:463
+#: app/src/file_types/mod.rs:495
 msgctxt "Desktop entry"
 msgid "Whole-slide image viewer"
 msgstr "Visningsprogram för digitala preparat"
 
 #. Translators: a tooltip in application menus.
-#: app/src/file_types/mod.rs:465
+#: app/src/file_types/mod.rs:497
 msgctxt "Desktop entry"
 msgid "View whole-slide images with OpenSlide-powered tile rendering"
 msgstr "Visa digitala preparat (WSI) med plattbaserad rendering via OpenSlide"
 
 #. Translators: search words for application menus, separated by
 #. semicolons; keep the English ones and add your language's.
-#: app/src/file_types/mod.rs:468
+#: app/src/file_types/mod.rs:500
 msgctxt "Desktop entry"
 msgid "whole-slide;wsi;pathology;microscopy;openslide;microbiology"
 msgstr ""
@@ -861,14 +883,14 @@ msgstr ""
 
 #. Translators: eov's one-line summary in software centres (GNOME
 #. Software, KDE Discover, Flathub), next to its name. No full stop.
-#: app/src/file_types/mod.rs:480
+#: app/src/file_types/mod.rs:512
 msgctxt "AppStream"
 msgid "Fast desktop viewer for whole-slide images"
 msgstr "Snabbt skrivbordsprogram för visning av digitala preparat"
 
 #. Translators: the description of eov in software centres (GNOME
 #. Software, KDE Discover, Flathub). eov, Rust and WSI stay as they are.
-#: app/src/file_types/mod.rs:483
+#: app/src/file_types/mod.rs:515
 msgctxt "AppStream"
 msgid ""
 "eov is a desktop viewer for whole-slide images built in Rust. It fills a "

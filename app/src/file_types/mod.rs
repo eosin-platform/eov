@@ -201,6 +201,28 @@ pub(crate) const SLIDE_TYPES: &[SlideType] = &[
         false,
     ),
     vendor(
+        "vsi",
+        "image/x-olympus-vsi",
+        "com.olympus.vsi",
+        "Olympus VSI whole-slide image",
+        // A TIFF container, but readers of plain TIFF cannot use it.
+        false,
+    ),
+    vendor(
+        "lif",
+        "image/x-leica-lif",
+        "com.leica.lif",
+        "Leica LIF microscopy image",
+        false,
+    ),
+    vendor(
+        "isyntax",
+        "image/x-philips-isyntax",
+        "com.philips.isyntax",
+        "Philips iSyntax whole-slide image",
+        false,
+    ),
+    vendor(
         "qptiff",
         "image/x-akoya-qptiff",
         "com.akoya.qptiff",
@@ -253,6 +275,16 @@ fn file_type_texts_for_translators() {
     // Translators: the name of a file type in file managers. Zeiss (a
     // maker of slide scanners) and CZI (its format) stay as they are.
     tr!("File type" => "Zeiss CZI whole-slide image");
+    // Translators: the name of a file type in file managers. Olympus (a
+    // maker of slide scanners, now Evident) and VSI (its format) stay as
+    // they are.
+    tr!("File type" => "Olympus VSI whole-slide image");
+    // Translators: the name of a file type in file managers. Leica (a
+    // maker of microscopes) and LIF (its format) stay as they are.
+    tr!("File type" => "Leica LIF microscopy image");
+    // Translators: the name of a file type in file managers. Philips (a
+    // maker of slide scanners) and iSyntax (its format) stay as they are.
+    tr!("File type" => "Philips iSyntax whole-slide image");
     // Translators: the name of a file type in file managers. Akoya (a
     // maker of slide scanners) and QPTIFF (its format) stay as they are.
     tr!("File type" => "Akoya QPTIFF whole-slide image");

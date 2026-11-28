@@ -20,12 +20,14 @@ use std::path::{Path, PathBuf};
 use tracing::debug;
 
 /// File extensions that EOV can open as whole-slide images (via OpenSlide,
-/// or eov's OME-TIFF reader for `.ome.tif`, `.ome.tiff`, the BigTIFF
-/// `.btf`, `.tf2`, `.tf8` and Akoya's `.qptiff`). Keep in sync with the
-/// file-picker filter in the app.
+/// or eov's own readers: OME-TIFF for `.ome.tif`, `.ome.tiff`, the BigTIFF
+/// `.btf`, `.tf2`, `.tf8` and Akoya's `.qptiff`, and those of
+/// [`crate::formats`]: Olympus VSI, Leica LIF, Philips iSyntax and, with
+/// OpenSlide, Zeiss CZI and DICOM). Keep in sync with the file-picker
+/// filter in the app.
 pub const SUPPORTED_SLIDE_EXTENSIONS: &[&str] = &[
     "svs", "tif", "tiff", "dcm", "ndpi", "vms", "vmu", "scn", "mrxs", "svslide", "bif", "czi",
-    "btf", "tf2", "tf8", "qptiff",
+    "btf", "tf2", "tf8", "qptiff", "vsi", "lif", "isyntax",
 ];
 
 /// Maximum directory depth searched.
