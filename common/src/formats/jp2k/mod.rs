@@ -42,6 +42,8 @@
 //! | [`mq`] | the arithmetic decoder (Annex C) |
 //! | [`wavelet`] | inverse wavelet transforms (Annex F) |
 
+#![forbid(unsafe_code)]
+
 mod block;
 mod boxes;
 mod codestream;
@@ -227,7 +229,7 @@ pub(crate) fn decode_reduced(data: &[u8], discard: u8, max_samples: u64) -> Resu
             yrsiz: component.dy,
             precision: component.precision,
             signed: component.signed,
-            samples: tile::zeros(width as usize * height as usize)?,
+            samples: tile::zeros(samples_of(width, height)?)?,
             x0,
             y0,
         });
@@ -265,8 +267,14 @@ pub(crate) fn decode_reduced(data: &[u8], discard: u8, max_samples: u64) -> Resu
     })
 }
 
+/// The samples of a plane.
+fn samples_of(width: u32, height: u32) -> Result<usize> {
+    usize::try_from(u64::from(width) * u64::from(height))
+        .map_err(|_| format!("out of memory for {width} × {height} samples"))
+}
+
 impl Component {
-    /// The largest and the smallest value a sample can have.
+    /// The smallest and the largest value a sample can have.
     fn range(&self) -> (i32, i32) {
         let half = 1 << (self.precision - 1);
         if self.signed {
@@ -312,7 +320,7 @@ impl Jp2kImage {
             .map(|x| nearest(x, self.x0, component.xrsiz, component.x0, component.width))
             .collect();
         let mut out: Vec<i32> = Vec::new();
-        out.try_reserve_exact(width * height)
+        out.try_reserve_exact(samples_of(self.width, self.height)?)
             .map_err(|_| format!("out of memory for {width} × {height} samples"))?;
         let stride = component.width as usize;
         for y in 0..self.height {
