@@ -273,13 +273,14 @@ fn check_tiles(name: &str, ets: &Ets) -> Result<()> {
     })?;
     if let Err(why) = ets.format.check(&data) {
         return Err(match Compression::sniff(&data) {
-            Some(found @ (Compression::Jpeg2000 | Compression::LosslessJpeg)) => {
-                Error::Unsupported(format!(
-                    "{name}: {} tiles in {} (eov has no {} decoder)",
-                    found.name(),
-                    ets.name(),
-                    found.name()
-                ))
+            Some(found @ Compression::LosslessJpeg) => Error::Unsupported(format!(
+                "{name}: {} tiles in {} (eov has no {} decoder)",
+                found.name(),
+                ets.name(),
+                found.name()
+            )),
+            Some(Compression::Jpeg2000) => {
+                Error::Unsupported(format!("{name}: {}: {why}", ets.name()))
             }
             _ => Error::InvalidFormat(format!("{name}: {}: {why}", ets.name())),
         });
