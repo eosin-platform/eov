@@ -89,11 +89,6 @@ lists every finding and §14 feature; regenerate it after a change with
   - The intended-use statement keeps "not for primary diagnosis" (regulatory
     wording); translators were told it means eov must not be used to make a
     diagnosis. Decide whether the English should say "not for diagnosis".
-- **Exports ignore a custom stain target:** with stain normalisation on,
-  panes use the target chosen in the Stain Target menu, but exports always
-  normalise to the reference H&E (`export_dialog.rs` `build_request` never
-  sets `color.target`), although the Stain Target notice says exports
-  follow. Found during localisation; not fixed.
 - **Found while testing the localisation, not caused by it (not fixed; the
   build from before the localisation behaves the same):**
   - The tab context menu stops opening. After a plugin's sidebar was closed
