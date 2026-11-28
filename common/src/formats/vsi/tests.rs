@@ -445,6 +445,10 @@ fn fluorescence_slides_open_with_channels_and_focal_planes() {
     for (compression, encoder) in [
         (0u32, raw16 as fn(&[u16]) -> Vec<u8>),
         (8, |values: &[u16]| encode::png16(32, 32, values)),
+        (3, |values: &[u16]| {
+            let values: Vec<i32> = values.iter().map(|&v| i32::from(v)).collect();
+            encode::jpeg_2000(32, 32, 1, (16, false), &values)
+        }),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = fluorescence_slide(dir.path(), compression, encoder);
@@ -524,6 +528,61 @@ fn fluorescence_slides_open_with_channels_and_focal_planes() {
 }
 
 #[test]
+fn jpeg_2000_colour_tiles_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let side = 16;
+    let mut tiles = Vec::new();
+    for row in 0..2u32 {
+        for column in 0..2u32 {
+            let samples: Vec<i32> = (0..side * side)
+                .flat_map(|i| [column as i32 * 100, row as i32 * 100, i as i32 % 256])
+                .collect();
+            tiles.push(TileSpec {
+                coords: vec![column, row, 0, 0],
+                data: encode::jpeg_2000(side, side, 3, (8, false), &samples),
+            });
+        }
+    }
+    // One of them is cut short.
+    let cut = tiles[3].data.len() / 2;
+    tiles[3].data.truncate(cut);
+    let ets = write_ets(
+        &EtsSpec {
+            pixel_type: 2,
+            components: 3,
+            compression: 3,
+            tile: (side, side),
+            background: vec![255, 255, 255],
+            sizes: vec![32, 32],
+            ndim: 4,
+        },
+        &tiles,
+    );
+    let path = write_slide(
+        dir.path(),
+        "colour",
+        vec![image_meta(10001, "20x", 0, (32, 32), &[], vec![])],
+        &[(10001, ets)],
+    );
+    let wsi = WsiFile::open_exclusive(&path).unwrap();
+    assert_eq!(wsi.property("vsi.compression"), Some("JPEG 2000"));
+    // Across the seam of tiles (0, 0) and (1, 0).
+    let region = wsi.read_region(14, 2, 0, 4, 1).unwrap();
+    assert_eq!(
+        region,
+        [
+            [0, 0, 46, 255],
+            [0, 0, 47, 255],
+            [100, 0, 32, 255],
+            [100, 0, 33, 255]
+        ]
+        .concat()
+    );
+    assert!(wsi.read_region(20, 20, 0, 1, 1).is_err(), "the cut tile");
+    assert!(wsi.read_region(2, 20, 0, 1, 1).is_ok());
+}
+
+#[test]
 fn bmp_tiles_and_older_files_without_dimensions_open() {
     let dir = tempfile::tempdir().unwrap();
     let side = 16;
@@ -591,32 +650,38 @@ fn unreadable_slides_say_why() {
     let error = open_error(&empty).to_string();
     assert!(error.contains("missing"), "{error}");
 
-    // JPEG 2000 tiles.
-    let j2k_tile = TileSpec {
-        coords: vec![0, 0, 0, 0],
-        data: vec![0xFF, 0x4F, 0xFF, 0x51, 0, 0x29],
-    };
-    let j2k = write_ets(
-        &EtsSpec {
-            pixel_type: 4,
-            components: 1,
-            compression: 3,
-            tile: (8, 8),
-            background: vec![0, 0],
-            sizes: vec![8, 8],
-            ndim: 4,
-        },
-        &[j2k_tile],
-    );
-    let path = write_slide(
-        dir.path(),
-        "j2k",
-        vec![image_meta(1, "x", 0, (8, 8), &[], vec![])],
-        &[(1, j2k)],
-    );
-    match open_error(&path) {
-        Error::Unsupported(why) => assert!(why.contains("JPEG 2000"), "{why}"),
-        other => panic!("{other}"),
+    // Damaged JPEG 2000 tiles, and ones that do not fit the image.
+    let samples: Vec<i32> = (0..64).collect();
+    let wide = encode::jpeg_2000(8, 8, 1, (16, false), &samples);
+    for (stem, pixel_type, data, what) in [
+        ("damaged", 4, vec![0xFF, 0x4F, 0xFF, 0x51, 0, 0x29], "SIZ"),
+        ("wide", 2, wide, "16-bit samples"),
+    ] {
+        let j2k = write_ets(
+            &EtsSpec {
+                pixel_type,
+                components: 1,
+                compression: 3,
+                tile: (8, 8),
+                background: vec![0, 0],
+                sizes: vec![8, 8],
+                ndim: 4,
+            },
+            &[TileSpec {
+                coords: vec![0, 0, 0, 0],
+                data,
+            }],
+        );
+        let path = write_slide(
+            dir.path(),
+            stem,
+            vec![image_meta(1, "x", 0, (8, 8), &[], vec![])],
+            &[(1, j2k)],
+        );
+        match open_error(&path) {
+            Error::Unsupported(why) => assert!(why.contains(what), "{why}"),
+            other => panic!("{other}"),
+        }
     }
 
     // JPEG tiles that hold JPEG 2000 data.
@@ -845,22 +910,13 @@ fn real_samples() {
     let out = std::env::var_os("EOV_VSI_OUT").map(PathBuf::from);
     let files = vsi_files(Path::new(&samples));
     assert!(!files.is_empty(), "no .vsi files below {samples:?}");
-    let mut opened_count = 0;
     for path in &files {
         let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
         println!("== {}", path.display());
         let wsi = match WsiFile::open_exclusive(path) {
             Ok(wsi) => wsi,
-            Err(error) => {
-                println!("   does not open: {error}");
-                assert!(
-                    matches!(&error, Error::Unsupported(why) if why.contains("JPEG 2000")),
-                    "{error}"
-                );
-                continue;
-            }
+            Err(error) => panic!("{} does not open: {error}", path.display()),
         };
-        opened_count += 1;
         let properties = wsi.properties();
         println!(
             "   {} × {}, {} levels, mpp {:?} × {:?}, objective {:?}, scanned {:?}",
@@ -894,9 +950,9 @@ fn real_samples() {
             println!("   {} {} × {}", image.name, image.width, image.height);
         }
 
-        // What the samples are known to hold. (The fluorescence samples and
-        // OS-1 are JPEG 2000 and do not open; copies with their tiles
-        // recompressed do.)
+        // What the samples are known to hold. (The tiles of the fluorescence
+        // samples and of OS-1 are JPEG 2000, or other formats in copies with
+        // their tiles recompressed.)
         match stem.as_str() {
             "Image_V4.1_BF" => {
                 // Two scanned areas, at their stage positions.
@@ -1070,7 +1126,6 @@ fn real_samples() {
             println!("   wrote {}", file.display());
         }
     }
-    assert!(opened_count > 0, "no slide opened");
 }
 
 /// Writes raw samples of channel slides (16-bit) below `EOV_VSI_SAMPLES`

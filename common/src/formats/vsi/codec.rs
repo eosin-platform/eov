@@ -1,9 +1,10 @@
-//! Decoding ETS tiles: uncompressed, JPEG, PNG and BMP.
+//! Decoding ETS tiles: uncompressed, JPEG, JPEG 2000, PNG and BMP.
 //!
-//! JPEG 2000 and lossless JPEG have no decoder in eov; [`TileFormat::unsupported`]
-//! says so when a slide is opened, so it never fails tile by tile.
+//! Lossless JPEG has no decoder in eov; [`TileFormat::unsupported`] says so
+//! when a slide is opened, so it never fails tile by tile.
 
 use crate::channels::SampleType;
+use crate::formats::jp2k::{self, Jp2kInfo};
 use crate::formats::jpeg::{self, JpegColour};
 use crate::formats::raster::decoded_tile;
 use crate::ome_tiff::codec::DecodedChunk;
@@ -123,9 +124,14 @@ impl TileFormat {
         let components = self.components;
         match self.compression {
             Compression::Raw => None,
-            Compression::Jpeg2000 => {
-                Some("JPEG 2000-compressed tiles (eov has no JPEG 2000 decoder)".to_string())
+            Compression::Jpeg2000
+                if self.sample_type.bytes() > 2 || self.sample_type.is_float() =>
+            {
+                Some(format!("JPEG 2000-compressed {samples} samples"))
             }
+            Compression::Jpeg2000 if components > 4 => Some(format!(
+                "JPEG 2000-compressed tiles with {components} samples per pixel"
+            )),
             Compression::LosslessJpeg => Some(
                 "lossless JPEG-compressed tiles (eov has no lossless JPEG decoder)".to_string(),
             ),
@@ -169,6 +175,9 @@ impl TileFormat {
             }
             // Some writers leave out the BMP file header.
             Compression::Bmp if found.is_none() && dib_header_size(data).is_some() => Ok(()),
+            Compression::Jpeg2000 if found == Some(Compression::Jpeg2000) => {
+                self.jpeg_2000_info(data).map(|_| ())
+            }
             expected => match found {
                 Some(found) if found == expected => Ok(()),
                 Some(found) => Err(format!(
@@ -208,6 +217,7 @@ impl TileFormat {
                 }
                 self.fit(&decoded.pixels, decoded.width, decoded.height)
             }
+            Compression::Jpeg2000 => self.decode_jpeg_2000(data)?,
             Compression::Png => self.decode_png(data)?,
             Compression::Bmp => self.decode_bmp(data)?,
             other => return Err(format!("{} tiles", other.name())),
@@ -255,6 +265,76 @@ impl TileFormat {
             dst[..copy].copy_from_slice(&src[..copy]);
         }
         out
+    }
+
+    /// The headers of a JPEG 2000 tile, when its samples fit this layout.
+    fn jpeg_2000_info(&self, data: &[u8]) -> std::result::Result<Jp2kInfo, String> {
+        let info = jp2k::info(data).map_err(|why| format!("JPEG 2000: {why}"))?;
+        if !self.fits(u64::from(info.width), u64::from(info.height)) {
+            return Err(format!(
+                "a JPEG 2000 tile of {} × {} pixels",
+                info.width, info.height
+            ));
+        }
+        if info.components.len() != usize::from(self.components) {
+            return Err(format!(
+                "a JPEG 2000 tile has {} components, the image {}",
+                info.components.len(),
+                self.components
+            ));
+        }
+        let signed = matches!(self.sample_type, SampleType::I8 | SampleType::I16);
+        let bits = 8 * self.sample_type.bytes();
+        for component in &info.components {
+            if usize::from(component.precision) > bits || component.signed != signed {
+                return Err(format!(
+                    "a JPEG 2000 tile has {}{}-bit samples, the image {}",
+                    if component.signed { "signed " } else { "" },
+                    component.precision,
+                    self.sample_type.name()
+                ));
+            }
+        }
+        Ok(info)
+    }
+
+    fn decode_jpeg_2000(&self, data: &[u8]) -> std::result::Result<Vec<u8>, String> {
+        let info = self.jpeg_2000_info(data)?;
+        let image =
+            jp2k::decode(data, info.samples()).map_err(|why| format!("JPEG 2000: {why}"))?;
+        if !image.complete {
+            return Err("JPEG 2000: the tile's data is cut short".to_string());
+        }
+        let components = usize::from(self.components);
+        let bytes = self.sample_type.bytes();
+        let damaged = |why: String| format!("JPEG 2000: {why}");
+        let colour = bytes == 1 && components == 3;
+        if colour
+            && image
+                .components
+                .iter()
+                .all(|c| c.precision == 8 && !c.signed)
+        {
+            let pixels = image.to_rgb8().map_err(damaged)?;
+            return Ok(self.fit(&pixels, image.width, image.height));
+        }
+        let pixel_count = image.width as usize * image.height as usize;
+        let mut pixels = vec![0u8; pixel_count * components * bytes];
+        for component in 0..components {
+            let samples = image.upsampled(component).map_err(damaged)?;
+            let out = pixels.chunks_exact_mut(components * bytes);
+            for (pixel, &sample) in out.zip(samples.iter()) {
+                // The sample fits the type: it is the low bytes of its
+                // two's complement.
+                let at = component * bytes;
+                if bytes == 1 {
+                    pixel[at] = sample as u8;
+                } else {
+                    pixel[at..at + 2].copy_from_slice(&(sample as u16).to_ne_bytes());
+                }
+            }
+        }
+        Ok(self.fit(&pixels, image.width, image.height))
     }
 
     fn decode_png(&self, data: &[u8]) -> std::result::Result<Vec<u8>, String> {
@@ -455,6 +535,36 @@ pub(super) mod encode {
         out
     }
 
+    /// A lossless JPEG 2000 image of interleaved samples of `precision` bits.
+    pub fn jpeg_2000(
+        width: u32,
+        height: u32,
+        components: usize,
+        (precision, signed): (u8, bool),
+        samples: &[i32],
+    ) -> Vec<u8> {
+        use crate::formats::jp2k::encode::{Options, Source, encode};
+        let sources: Vec<Source> = (0..components)
+            .map(|c| Source {
+                xrsiz: 1,
+                yrsiz: 1,
+                precision,
+                signed,
+                samples: samples
+                    .iter()
+                    .skip(c)
+                    .step_by(components)
+                    .copied()
+                    .collect(),
+            })
+            .collect();
+        let options = Options {
+            component_transform: components == 3,
+            ..Options::default()
+        };
+        encode(width, height, &sources, &options)
+    }
+
     /// A bottom-up 24-bit BMP with its file header.
     pub fn bmp24(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
         let row = (width as usize * 3).div_ceil(4) * 4;
@@ -554,16 +664,94 @@ mod tests {
     }
 
     #[test]
+    fn jpeg_2000_tiles_decode() {
+        let rgb = gradient();
+        let samples: Vec<i32> = rgb.iter().map(|&v| i32::from(v)).collect();
+        let colour = format(Compression::Jpeg2000, 3, SampleType::U8);
+        let data = encode::jpeg_2000(8, 4, 3, (8, false), &samples);
+        colour.check(&data).unwrap();
+        let decoded = colour.decode(&data).unwrap();
+        assert_eq!((decoded.width, decoded.rows, decoded.samples), (8, 4, 3));
+        assert_eq!(decoded.data, rgb);
+
+        // 16-bit grey, all bits or fewer; the values are kept.
+        for precision in [12u8, 16] {
+            let values: Vec<i32> = (0..32).map(|i| i * ((1 << precision) / 32)).collect();
+            let grey = format(Compression::Jpeg2000, 1, SampleType::U16);
+            let data = encode::jpeg_2000(8, 4, 1, (precision, false), &values);
+            grey.check(&data).unwrap();
+            let expected: Vec<u8> = values
+                .iter()
+                .flat_map(|&v| (v as u16).to_ne_bytes())
+                .collect();
+            assert_eq!(grey.decode(&data).unwrap().data, expected);
+            // They do not fit 8 bits, and are not signed.
+            for other in [SampleType::U8, SampleType::I16] {
+                let other = format(Compression::Jpeg2000, 1, other);
+                assert!(other.check(&data).unwrap_err().contains("bit samples"));
+                assert!(other.decode(&data).is_err());
+            }
+        }
+        for (precision, sample_type) in [(8u8, SampleType::I8), (16, SampleType::I16)] {
+            let values: Vec<i32> = (0..32)
+                .map(|i| (i - 16) * ((1 << precision) / 64))
+                .collect();
+            let signed = format(Compression::Jpeg2000, 1, sample_type);
+            let data = encode::jpeg_2000(8, 4, 1, (precision, true), &values);
+            let expected: Vec<u8> = values
+                .iter()
+                .flat_map(|&v| (v as i16).to_le_bytes()[..sample_type.bytes()].to_vec())
+                .collect();
+            let mut decoded = signed.decode(&data).unwrap().data;
+            to_native(&mut decoded, sample_type.bytes(), false);
+            assert_eq!(decoded, expected);
+        }
+        // Several samples per pixel that are not colours.
+        let values: Vec<i32> = (0..64).map(|i| i * 900).collect();
+        let pair = format(Compression::Jpeg2000, 2, SampleType::U16);
+        let data = encode::jpeg_2000(8, 4, 2, (16, false), &values);
+        let expected: Vec<u8> = values
+            .iter()
+            .flat_map(|&v| (v as u16).to_ne_bytes())
+            .collect();
+        assert_eq!(pair.decode(&data).unwrap().data, expected);
+
+        // An image smaller than the tile fills its corner; one much larger,
+        // of other components, or cut short is refused.
+        let small = encode::jpeg_2000(4, 2, 3, (8, false), &samples[..24]);
+        let decoded = colour.decode(&small).unwrap();
+        assert_eq!(&decoded.data[..12], &rgb[..12]);
+        assert_eq!(&decoded.data[12..24], &[0; 12]);
+        let large = encode::jpeg_2000(64, 64, 1, (8, false), &[7; 64 * 64]);
+        let grey = format(Compression::Jpeg2000, 1, SampleType::U8);
+        assert!(grey.decode(&large).unwrap_err().contains("64 × 64"));
+        assert!(grey.decode(&data).is_err());
+        let data = encode::jpeg_2000(8, 4, 3, (8, false), &samples);
+        for len in 0..data.len() - 2 {
+            assert!(colour.decode(&data[..len]).is_err(), "{len} bytes");
+        }
+        assert_eq!(colour.decode(&data[..data.len() - 2]).unwrap().data, rgb);
+    }
+
+    #[test]
     fn unsupported_layouts_and_mismatched_data_are_named() {
         let j2k = [0xFF, 0x4F, 0xFF, 0x51, 0, 0x29];
         assert_eq!(Compression::sniff(&j2k), Some(Compression::Jpeg2000));
         let jpeg = format(Compression::Jpeg, 3, SampleType::U8);
         assert!(jpeg.check(&j2k).unwrap_err().contains("JPEG 2000"));
+        // A JPEG 2000 tile is checked as far as its header.
+        let grey = format(Compression::Jpeg2000, 1, SampleType::U16);
+        assert!(grey.unsupported().is_none());
+        assert!(grey.check(&j2k).unwrap_err().contains("SIZ"));
+        for (components, samples) in [(1, SampleType::U32), (1, SampleType::F32)] {
+            let wide = format(Compression::Jpeg2000, components, samples);
+            assert!(wide.unsupported().unwrap().contains(samples.name()));
+        }
         assert!(
-            format(Compression::Jpeg2000, 1, SampleType::U16)
+            format(Compression::Jpeg2000, 5, SampleType::U8)
                 .unsupported()
                 .unwrap()
-                .contains("JPEG 2000")
+                .contains("5 samples")
         );
         assert!(
             format(Compression::Jpeg, 1, SampleType::U16)
@@ -592,6 +780,7 @@ mod tests {
         let mut state = 7u32;
         for compression in [
             Compression::Jpeg,
+            Compression::Jpeg2000,
             Compression::Png,
             Compression::Bmp,
             Compression::Raw,
@@ -605,6 +794,7 @@ mod tests {
                     })
                     .collect();
                 let _ = f.decode(&data);
+                let _ = f.decode(&[&j2k[..4], &data].concat());
                 let mut bmp = encode::bmp24(8, 4, &gradient());
                 if len < bmp.len() {
                     bmp.truncate(len + 20);

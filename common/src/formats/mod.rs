@@ -29,6 +29,7 @@
 pub(crate) mod czi;
 pub(crate) mod dicom;
 pub(crate) mod isyntax;
+pub(crate) mod jp2k;
 pub(crate) mod jpeg;
 pub(crate) mod jxr;
 pub(crate) mod lif;

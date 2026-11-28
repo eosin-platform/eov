@@ -20,8 +20,8 @@
 //! channels' names, colours and emission wavelengths. Focal planes open at
 //! the focus position.
 //!
-//! Tiles may be uncompressed, JPEG, PNG or BMP ([`codec`]). JPEG 2000 and
-//! lossless JPEG tiles have no decoder in eov: such slides fail to open
+//! Tiles may be uncompressed, JPEG, JPEG 2000, PNG or BMP ([`codec`]).
+//! Lossless JPEG tiles have no decoder in eov: such slides fail to open
 //! with [`Error::Unsupported`], as do images split over several `.ets`
 //! files and dimensions the `.vsi` file does not describe.
 
