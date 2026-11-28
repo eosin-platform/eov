@@ -10,17 +10,41 @@ lists every finding and §14 feature; regenerate it after a change with
 - **SH-10:** Copy View cannot put images on the clipboard in the Flatpak
   under Wayland. Either enable arboard's `wayland-data-control` feature
   (its crates were not available offline) or give the Flatpak X11 access.
-- **Vendor Z-stacks** (NDPI, VMS, multi-focal DICOM) show one plane:
-  OpenSlide exposes only one.
-- **Readers for iSyntax, Olympus/Evident VSI, Leica LIF and CZI
-  fluorescence**: plugins can now add slide formats (`[[slide_formats]]`,
-  see plugin_api/README.md), but no such reader exists yet.
-- **Slide formats from plugins, what is left:**
-  - URI schemes (remote slides such as DICOMweb or OMERO): manifests may
-    declare them, but eov opens files only. `WsiFile::open` would need to
-    take URIs, and slide identity would need `SlideInfo::identity`.
-- **DICOM SR** is neither read nor written. DICOM Microscopy Bulk Simple
-  Annotations are.
+- **Formats eov reads itself** (`common/src/formats`: Olympus VSI, Leica
+  LIF, Philips iSyntax, Zeiss CZI fluorescence, multi-focal DICOM and the
+  other focal planes of NDPI and VMS slides), what is left:
+  - VSI: lossless JPEG tiles, images split over several `.ets` files, files
+    that hold several images which do not join, ICC profiles and pixels
+    stored in the `.vsi` itself. Scans are placed by stage position; in a
+    fluorescence sample the two scans of a slide lie about 110 µm apart
+    from where the tissue shows them, for a reason that was not found.
+  - LIF: only the largest image of a file opens (Slide Information lists the
+    others); tile scans are not registered, so overlaps can show seams; line
+    scans, XZ images and rotated scans are refused; colour-camera images
+    were only tested on synthetic files.
+  - CZI: JPEG XR with overlap in HD Photo streams, files in several parts
+    and camera-specific codecs are refused; the dimensions B, H, I, R and V
+    show their first value; scenes stored at the same position hide each
+    other; where a pyramid leaves out the ragged edge of the mosaic, only
+    level 0 shows it; Bgr48 images with fewer than 16 significant bits look
+    dark, as in OpenSlide.
+  - iSyntax: version 2, compression method 19 and codeblock offsets without
+    a seek table are refused (no sample to check them on); Philips'
+    sharpening and CLAHE settings are not applied.
+  - DICOM: of several optical paths only the first is shown; High-Throughput
+    JPEG 2000, JPEG-LS, RLE and 16-bit images are refused; a Z-stack in
+    files without the extension `.dcm` is not found.
+  - NDPI and VMS: big-endian NDPI and VMU layers are not read; a VMS layer
+    has no map file, so its first whole-slide view decodes the whole layer.
+  - No plugin ships a reader for image servers (OMERO, DICOMweb): plugins
+    can now open slide addresses (`omero://…`, see plugin_api/README.md),
+    from the command line, **Open Address…**, links, scripts and their own
+    panels.
+- **DICOM SR** (annotations plugin): written for DICOM slides only (other
+  slides export as DICOM bulk annotations); lines and arrows, which
+  TID 1410 has no 3D shape for, are only in the private attributes eov
+  reads back; regions in a frame of reference other than the slide's are
+  skipped on import, with the reason.
 - **Localisation** (31 languages; see docs/translating.md):
   - The 30 translations were drafted with machine translation, then
     reviewed by independent AI reviewers with a back-translation check of
@@ -132,6 +156,31 @@ lists every finding and §14 feature; regenerate it after a change with
   no screen reader can see the roles and names at all, although README.md
   says every control has one for screen readers: enable the feature (and
   test with Orca, NVDA and VoiceOver) or correct the README.
+- **Readers of slide formats:** each was checked on the public samples
+  below (their ignored tests read them again: `EOV_*_SAMPLES`), and against
+  OpenSlide, Pillow or JxrDecApp where those read the same data; everything
+  else is synthetic.
+  - VSI: JPEG and JPEG 2000 tiles of four original files (OpenSlide's and
+    Evident's samples); uncompressed, PNG, BMP and lossless JPEG tiles,
+    time series and other numbers of scans and channels are not.
+  - LIF: two files (a small synthetic-looking one and a four-channel
+    Z-stack); RGB, flipped scans, λ series and version 1 files are not.
+  - CZI: one Axioscan fluorescence file (JPEG XR, 16-bit grey); the other
+    compressions and pixel types, Z-stacks and time series are not. For
+    JPEG XR Bgr48, which channel comes first is read from the standard.
+  - iSyntax: one slide; not compared with Philips' SDK or another viewer.
+  - DICOM: one JPEG series, whose pixels match OpenSlide's; multi-focal
+    series, sparse stacks and JPEG 2000 frames (no public sample) are
+    synthetic.
+  - NDPI and VMS: no sample with several focal planes was found; planes and
+    layers are tested on copies that point at plane 0's data, and against
+    OpenSlide's plane 0 on the two CMU-1 samples.
+- **Slide addresses (`omero://…`):** tested with the example plugin's
+  `excheck://` only; no plugin for an image server exists.
+- **DICOM SR:** no third-party reader or validator (highdicom, Slim,
+  dciodvfy) was available to check the exports; TID 1500/1410 structure,
+  coordinates and the evidence sequence rest on reading the standard.
+  The byte structure was only checked with a small independent parser.
 - **DICOM bulk annotations:** no third-party reader (highdicom, Slim,
   QuPath) was available to check the exports. Three points rest on reading
   the standard:
