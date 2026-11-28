@@ -185,7 +185,8 @@ impl UiHost {
         }
     }
 
-    /// Makes `target` the target in use and redraws every pane.
+    /// Makes `target` the target in use and redraws every pane and the
+    /// export preview.
     fn use_stain_target(&self, target: Option<StainTarget>) {
         let title = match &target {
             Some(target) => tr!("Normalising to \"{}\"", isolate(&target.name)),
@@ -207,6 +208,8 @@ impl UiHost {
             }
             state.request_render();
         }
+        // A region's fit can finish while the export dialog is open.
+        crate::export_dialog::stain_target_changed();
         self.request_render();
         self.notify(
             NotifyLevel::Info,

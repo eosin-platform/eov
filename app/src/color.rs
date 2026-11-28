@@ -23,8 +23,8 @@ use eov_common::color_management::{ColorProfileError, DisplayTransform};
 use eov_common::postprocess::ToneAdjustments;
 use eov_common::processing::{ColorSettings, ProcessingPipeline};
 use eov_common::stain::{
-    StainCacheKey, StainEstimate, StainEstimateOptions, StainFitMethod, estimate_slide_stain,
-    file_identity, global_stain_cache,
+    NormalizationTarget, StainCacheKey, StainEstimate, StainEstimateOptions, StainFitMethod,
+    estimate_slide_stain, file_identity, global_stain_cache,
 };
 use eov_plugin_api::i18n::{isolate, tr};
 use parking_lot::Mutex;
@@ -53,8 +53,16 @@ pub(crate) fn set_viewport_background([r, g, b]: [u8; 3]) -> bool {
     THEME_BACKGROUND.swap(rgb, std::sync::atomic::Ordering::Relaxed) != rgb
 }
 
+/// The appearance stain normalisation maps slides onto: the target in use
+/// ([`crate::stain_target`]), `None` for Macenko's reference H&E. Panes
+/// ([`hud_color_settings`]) and exports (`export_dialog`) both normalise to
+/// it.
+pub(crate) fn normalization_target() -> Option<NormalizationTarget> {
+    crate::stain_target::current().map(|target| target.normalization_target())
+}
+
 /// The colour settings a pane's HUD describes, normalising to the stain
-/// target in use ([`crate::stain_target`]).
+/// target in use ([`normalization_target`]).
 pub(crate) fn hud_color_settings(hud: &HudSettings) -> ColorSettings {
     let mut settings = ColorSettings::from_legacy(
         hud.stain_normalization,
@@ -71,8 +79,7 @@ pub(crate) fn hud_color_settings(hud: &HudSettings) -> ColorSettings {
         hud.sharpness,
     );
     if settings.normalization.is_some() {
-        settings.target =
-            crate::stain_target::current().map(|target| target.normalization_target());
+        settings.target = normalization_target();
     }
     settings
 }
