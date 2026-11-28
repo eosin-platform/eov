@@ -29,6 +29,40 @@ pub(super) const MAX_X_STRIDE: u64 = 64;
 /// magnification is a few thousand).
 pub(super) const MAX_MOSAIC_TILES: u64 = 1 << 16;
 
+/// What the layouts of all images of a file may use together, so that a
+/// description that lists many large images cannot use unbounded memory.
+pub(super) struct Budget {
+    /// Mosaic tiles.
+    tiles: u64,
+    /// Channels.
+    channels: u64,
+}
+
+impl Default for Budget {
+    fn default() -> Self {
+        Self {
+            tiles: 1 << 20,
+            channels: 1 << 16,
+        }
+    }
+}
+
+impl Budget {
+    /// Takes `amount` tiles or channels from the budget, unless there are
+    /// not enough left.
+    fn take(remaining: &mut u64, amount: u64, what: &str) -> Result<(), Problem> {
+        match remaining.checked_sub(amount) {
+            Some(left) => {
+                *remaining = left;
+                Ok(())
+            }
+            None => unsupported(format!(
+                "the images of the file have too many {what} altogether"
+            )),
+        }
+    }
+}
+
 /// Why an image cannot be shown.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Problem {
@@ -435,8 +469,9 @@ fn place_tiles(
     Ok((corners, MosaicLayout::Row))
 }
 
-/// Checks the description of an image and lays out its samples.
-pub(super) fn build(image: &ImageElement) -> Result<Layout, Problem> {
+/// Checks the description of an image and lays out its samples. `budget`
+/// is what the layouts of the file's images may still use.
+pub(super) fn build(image: &ImageElement, budget: &mut Budget) -> Result<Layout, Problem> {
     let dims = dimensions(image)?;
     let field_width = elements(dims.x)?;
     let field_height = elements(dims.y)?;
@@ -460,6 +495,7 @@ pub(super) fn build(image: &ImageElement) -> Result<Layout, Problem> {
     if tile_count > MAX_MOSAIC_TILES {
         return unsupported(format!("tile scans of {tile_count} tiles"));
     }
+    Budget::take(&mut budget.tiles, tile_count, "tiles")?;
     let tile_inc = dims.mosaic.and_then(|m| m.bytes_inc).unwrap_or(0);
 
     // Channels: one sample type for all.
@@ -504,6 +540,7 @@ pub(super) fn build(image: &ImageElement) -> Result<Layout, Problem> {
     if channel_count > MAX_CHANNELS as u64 {
         return unsupported(format!("{channel_count} channels"));
     }
+    Budget::take(&mut budget.channels, channel_count, "channels")?;
     let mut channels = Vec::with_capacity(channel_count as usize);
     for combination in 0..lambda_count {
         // The index along each λ dimension, the first fastest.

@@ -36,6 +36,8 @@ const MAX_XML_DEPTH: usize = 256;
 const MAX_ELEMENT_DEPTH: usize = 64;
 /// Most mosaic tile positions read per image.
 const MAX_TILES: usize = 1 << 20;
+/// Most images read from a file; the rest are not looked at.
+const MAX_IMAGES: usize = 1 << 17;
 /// Most channel descriptions read per image.
 const MAX_CHANNEL_DESCRIPTIONS: usize = 4096;
 /// Most dimension descriptions read per image.
@@ -48,6 +50,8 @@ pub(super) struct Description {
     pub version: Option<u32>,
     /// Every image, in the order of the file.
     pub images: Vec<ImageElement>,
+    /// Whether the file has more images than were read.
+    pub truncated: bool,
 }
 
 /// An image element.
@@ -379,6 +383,10 @@ fn nesting_depth(text: &str) -> usize {
 
 /// Parses a LIF description.
 pub(super) fn parse(text: &str) -> Result<Description, String> {
+    // A byte order mark or padding around the XML is no part of it.
+    let text = text
+        .trim_start_matches('\u{feff}')
+        .trim_matches(|c: char| c == '\0' || c.is_whitespace());
     let depth = nesting_depth(text);
     if depth > MAX_XML_DEPTH {
         return Err(format!(
@@ -402,6 +410,7 @@ pub(super) fn parse(text: &str) -> Result<Description, String> {
     let mut description = Description {
         version: number(root, "Version"),
         images: Vec::new(),
+        truncated: false,
     };
     // Depth-first in the order of the file, without recursion: element,
     // the path of its parent, its depth.
@@ -419,6 +428,10 @@ pub(super) fn parse(text: &str) -> Result<Description, String> {
             (_, false) => format!("{parent_path}/{name}"),
         };
         if let Some(image) = child(element, "Data").and_then(|data| child(data, "Image")) {
+            if description.images.len() >= MAX_IMAGES {
+                description.truncated = true;
+                break;
+            }
             let shown_path = if path.is_empty() {
                 name.to_string()
             } else {

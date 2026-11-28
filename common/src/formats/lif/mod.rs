@@ -54,7 +54,7 @@ use layout::{Layout, Problem};
 use reader::{LifReader, TILE};
 use std::collections::BTreeMap;
 use std::path::Path;
-use tracing::warn;
+use tracing::{debug, warn};
 use xml::ImageElement;
 
 /// `openslide.vendor` of LIF slides.
@@ -163,12 +163,14 @@ fn open_image(path: &Path, wanted: Option<usize>) -> Result<RasterSlide> {
     if let Some(problem) = &blocks.problem {
         warn!("Leica LIF: {problem}");
     }
+    let mut budget = layout::Budget::default();
     let entries: Vec<Entry<'_>> = description
         .images
         .iter()
         .map(|image| Entry {
             image,
-            shown: layout::build(image).and_then(|layout| locate(image, layout, &blocks)),
+            shown: layout::build(image, &mut budget)
+                .and_then(|layout| locate(image, layout, &blocks)),
         })
         .collect();
 
@@ -195,15 +197,7 @@ fn open_image(path: &Path, wanted: Option<usize>) -> Result<RasterSlide> {
             }
         }
     };
-    for entry in &entries {
-        if let Err(problem) = &entry.shown {
-            warn!(
-                "Leica LIF: image {:?} cannot be shown: {}",
-                entry.image.path,
-                problem.message()
-            );
-        }
-    }
+    log_problems(&entries);
     let properties = properties(&description, &entries, chosen, blocks.problem.as_deref());
     let entry = &entries[chosen];
     let image = entry.image;
@@ -213,6 +207,32 @@ fn open_image(path: &Path, wanted: Option<usize>) -> Result<RasterSlide> {
         ));
     };
     slide(file, image, layout, block, properties)
+}
+
+/// Says which images of the file cannot be shown (one line; the details
+/// are in the properties).
+fn log_problems(entries: &[Entry<'_>]) {
+    let problems: Vec<(&ImageElement, &Problem)> = entries
+        .iter()
+        .filter_map(|entry| entry.shown.as_ref().err().map(|p| (entry.image, p)))
+        .collect();
+    let Some((image, problem)) = problems.first() else {
+        return;
+    };
+    if problems.len() == entries.len() {
+        // Nothing to show: the error says so.
+        return;
+    }
+    warn!(
+        "Leica LIF: {} of {} images cannot be shown, the first is {:?}: {}",
+        problems.len(),
+        entries.len(),
+        image.path,
+        problem.message()
+    );
+    for (image, problem) in &problems {
+        debug!("Leica LIF: {:?}: {}", image.path, problem.message());
+    }
 }
 
 fn error_of(image: &ImageElement, problem: &Problem) -> Error {
@@ -315,6 +335,12 @@ fn properties(
         set("lif.version".into(), version.to_string());
     }
     set("lif.image-count".into(), entries.len().to_string());
+    if description.truncated {
+        set(
+            "lif.images-read".into(),
+            format!("the first {}: the file has more", entries.len()),
+        );
+    }
     for (index, entry) in entries.iter().enumerate().take(MAX_LISTED_IMAGES) {
         let prefix = format!("lif.image[{index}]");
         set(format!("{prefix}.name"), entry.image.path.clone());

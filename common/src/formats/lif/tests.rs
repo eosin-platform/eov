@@ -987,6 +987,48 @@ fn filetimes_become_utc_dates() {
 }
 
 #[test]
+fn the_images_of_a_file_share_a_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    // Seventeen mosaics of 65,536 one-pixel tiles: more than fits.
+    let mosaics: Vec<TestImage> = (0..17)
+        .map(|index| {
+            let mut image = TestImage::new(&format!("Mosaic {index}"), 1, 1);
+            image.tiles = 1 << 16;
+            image.fill(|at| at.m % 251);
+            image
+        })
+        .collect();
+    let path = write(&dir, "tiles.lif", &lif_bytes(&mosaics, 2));
+    let slide = open_image(&path, None).unwrap();
+    let p = &slide.properties;
+    assert_eq!(p["lif.image.name"], "Mosaic 0");
+    assert_eq!(p["lif.image[0].size"], "65536 x 1");
+    assert!(
+        p["lif.image[16].not-shown"].contains("too many tiles"),
+        "{}",
+        p["lif.image[16].not-shown"]
+    );
+    // Sixty-five λ series of 1024 wavelengths.
+    let series: Vec<TestImage> = (0..65)
+        .map(|index| {
+            let mut image = TestImage::new(&format!("Spectrum {index}"), 4, 1);
+            image.lambdas = 1024;
+            image.data = Some(vec![7; 4 * 1024]);
+            image
+        })
+        .collect();
+    let path = write(&dir, "spectra.lif", &lif_bytes(&series, 2));
+    let slide = open_image(&path, None).unwrap();
+    let p = &slide.properties;
+    assert_eq!(p["lif.image[0].channels"], "1024");
+    assert!(
+        p["lif.image[64].not-shown"].contains("too many channels"),
+        "{}",
+        p["lif.image[64].not-shown"]
+    );
+}
+
+#[test]
 fn damaged_files_fail_with_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let good = lif_bytes(&[stack_image()], 2);
@@ -1055,6 +1097,10 @@ fn damaged_files_fail_with_an_error() {
         bytes.extend(memory_block("MemBlock_2", &vec![0; 50_000], 2));
         assert!(open_bytes(name, &bytes).is_some(), "{name} opened");
     }
+    // A byte order mark and padding around the XML do not matter.
+    let padded = header_block("\u{feff}<LMSDataContainerHeader Version=\"2\"/>\0\0\n");
+    let error = open_bytes("padded.lif", &padded).unwrap();
+    assert!(error.contains("no images"), "{error}");
     // Deeply nested folders do not overflow anything.
     let mut deep = String::from("<LMSDataContainerHeader Version=\"2\">");
     for _ in 0..5000 {
