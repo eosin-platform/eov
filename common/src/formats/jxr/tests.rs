@@ -171,15 +171,41 @@ fn windowed(file: &[u8], width: u32, height: u32, [top, left, bottom, right]: [u
     out.extend_from_slice(&margins.to_be_bytes()[1..]);
     out.extend_from_slice(&file[at + 16..]);
     // The codestream is longer; a length of 0 means to the end of the file.
-    let directory = u32::from_le_bytes(out[4..8].try_into().unwrap()) as usize;
-    let tags = u16::from_le_bytes(out[directory..directory + 2].try_into().unwrap());
+    set_length(&mut out, 0);
+    out
+}
+
+/// Sets IMAGE_BYTE_COUNT.
+fn set_length(file: &mut [u8], length: u32) {
+    let directory = u32::from_le_bytes(file[4..8].try_into().unwrap()) as usize;
+    let tags = u16::from_le_bytes(file[directory..directory + 2].try_into().unwrap());
     for tag in 0..usize::from(tags) {
         let entry = directory + 2 + 12 * tag;
-        if out[entry..entry + 2] == 0xBCC1u16.to_le_bytes() {
-            out[entry + 8..entry + 12].fill(0);
+        if file[entry..entry + 2] == 0xBCC1u16.to_le_bytes() {
+            file[entry + 8..entry + 12].copy_from_slice(&length.to_le_bytes());
         }
     }
-    out
+}
+
+/// A tile that leaves some of its data is damaged, unless it is not known
+/// where its data ends.
+#[test]
+fn data_left_over_is_damage() {
+    for name in ["grey8_lossless_spatial", "rgb8_lossy"] {
+        let vector = Vector::named(name);
+        let file = vector.file();
+        let length = (file.len() - codestream_at(&file)) as u32;
+        let longer = |extra: usize, length: u32| {
+            let mut longer = file.clone();
+            longer.resize(file.len() + extra, 0x55);
+            set_length(&mut longer, length);
+            decode(&longer, MANY).map(|image| hex(Sha256::digest(&image.pixels)))
+        };
+        assert_eq!(longer(8, length + 8).unwrap(), vector.digest);
+        assert!(matches!(longer(9, length + 9), Err(JxrError::Invalid(_))));
+        assert_eq!(longer(1000, length).unwrap(), vector.digest);
+        assert_eq!(longer(1000, 0).unwrap(), vector.digest);
+    }
 }
 
 #[test]

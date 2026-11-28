@@ -121,7 +121,7 @@ pub(crate) struct JxrImage {
 
 /// Reads the headers of the JPEG XR file `data`, or of its first bytes.
 pub(crate) fn info(data: &[u8]) -> Result<JxrInfo, JxrError> {
-    let codestream = container::codestream(data)?;
+    let (codestream, _) = container::codestream(data)?;
     let headers = header::read_headers(&mut BitReader::new(codestream))?;
     Ok(JxrInfo::new(&headers))
 }
@@ -129,7 +129,7 @@ pub(crate) fn info(data: &[u8]) -> Result<JxrInfo, JxrError> {
 /// Decodes the JPEG XR file `data`, unless its pixels take more than
 /// `max_bytes`.
 pub(crate) fn decode(data: &[u8], max_bytes: u64) -> Result<JxrImage, JxrError> {
-    let codestream = container::codestream(data)?;
+    let (codestream, complete) = container::codestream(data)?;
     let mut bits = BitReader::new(codestream);
     let headers = header::read_headers(&mut bits)?;
     let info = JxrInfo::new(&headers);
@@ -142,7 +142,7 @@ pub(crate) fn decode(data: &[u8], max_bytes: u64) -> Result<JxrImage, JxrError> 
                 info.width, info.height
             ))
         })?;
-    let packets = header::read_packets(&mut bits, &headers, codestream)?;
+    let packets = header::read_packets(&mut bits, &headers, codestream, complete)?;
     Ok(JxrImage {
         info,
         pixels: image::decode(&headers, &packets, codestream, bytes)?,

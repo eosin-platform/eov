@@ -10,9 +10,9 @@ const TAG_IMAGE_BYTE_COUNT: u16 = 0xBCC1;
 /// Bytes of an IFD entry.
 const ENTRY_BYTES: usize = 12;
 
-/// The codestream in the file `data`: from its first byte to its last (or
-/// to the end of the data, when that comes first).
-pub(super) fn codestream(data: &[u8]) -> Result<&[u8], JxrError> {
+/// The codestream in the file `data`, up to its last byte or the end of the
+/// data, and whether its last byte is known.
+pub(super) fn codestream(data: &[u8]) -> Result<(&[u8], bool), JxrError> {
     let u16_at = |at: usize| -> Option<u16> {
         let bytes = data.get(at..)?.first_chunk()?;
         Some(u16::from_le_bytes(*bytes))
@@ -73,9 +73,9 @@ pub(super) fn codestream(data: &[u8]) -> Result<&[u8], JxrError> {
             JxrError::Invalid("the image of the JPEG XR file lies past its end".into())
         })?;
     // A length of 0 means up to the end of the file.
-    Ok(match length {
-        Some(length) if length != 0 => rest.get(..length as usize).unwrap_or(rest),
-        _ => rest,
+    Ok(match length.filter(|&length| length != 0) {
+        Some(length) => (rest.get(..length as usize).unwrap_or(rest), true),
+        None => (rest, false),
     })
 }
 
@@ -109,14 +109,15 @@ mod tests {
             ],
             b"abcdef",
         );
-        assert_eq!(codestream(&data).unwrap(), b"abc");
+        assert_eq!(codestream(&data).unwrap(), (&b"abc"[..], true));
         // No length, length 0, and a length past the end: all there is.
         let tags = [(0xBCC0, 4, 1, 8 + 2 + 2 * 12 + 4), (0xBCC1, 4, 1, 0)];
-        assert_eq!(codestream(&file(&tags, b"abcdef")).unwrap(), b"abcdef");
+        let all = &b"abcdef"[..];
+        assert_eq!(codestream(&file(&tags, all)).unwrap(), (all, false));
         let tags = [(0xBCC0, 1, 1, 8 + 2 + 12 + 4)];
-        assert_eq!(codestream(&file(&tags, b"abcdef")).unwrap(), b"abcdef");
+        assert_eq!(codestream(&file(&tags, all)).unwrap(), (all, false));
         let tags = [(0xBCC0, 4, 1, 8 + 2 + 2 * 12 + 4), (0xBCC1, 4, 1, 9999)];
-        assert_eq!(codestream(&file(&tags, b"abcdef")).unwrap(), b"abcdef");
+        assert_eq!(codestream(&file(&tags, all)).unwrap(), (all, true));
     }
 
     #[test]

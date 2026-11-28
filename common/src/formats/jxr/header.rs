@@ -122,16 +122,41 @@ pub(super) struct Packets {
     /// The packets' offsets from there; `None` for a packet left out
     /// because it would be empty.
     offsets: Vec<Option<u64>>,
+    /// The offsets that are there, ascending.
+    starts: Vec<u64>,
+    /// Whether the codestream ends with its last packet, as far as is known.
+    complete: bool,
+}
+
+/// The data of a tile packet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Packet<'a> {
+    pub data: &'a [u8],
+    /// Whether the packet is known to end with the data, so that nothing of
+    /// it should be left once the tile is read.
+    pub ends: bool,
 }
 
 impl Packets {
-    /// The codestream from the start of packet `index` on; `None` when it
-    /// is left out.
-    pub(super) fn data<'a>(
+    fn new(base: usize, offsets: Vec<Option<u64>>, complete: bool) -> Self {
+        let mut starts: Vec<u64> = offsets.iter().copied().flatten().collect();
+        starts.sort_unstable();
+        starts.dedup();
+        Self {
+            base,
+            offsets,
+            starts,
+            complete,
+        }
+    }
+
+    /// Packet `index`, which ends where the next one in the codestream
+    /// starts; `None` when it is left out.
+    pub(super) fn packet<'a>(
         &self,
         codestream: &'a [u8],
         index: usize,
-    ) -> Result<Option<&'a [u8]>, JxrError> {
+    ) -> Result<Option<Packet<'a>>, JxrError> {
         let offset = self
             .offsets
             .get(index)
@@ -139,11 +164,19 @@ impl Packets {
         let Some(offset) = *offset else {
             return Ok(None);
         };
-        usize::try_from(offset)
-            .ok()
-            .and_then(|offset| self.base.checked_add(offset))
-            .and_then(|start| codestream.get(start..))
-            .map(Some)
+        let place = |offset: u64| {
+            usize::try_from(offset)
+                .ok()
+                .and_then(|offset| self.base.checked_add(offset))
+        };
+        let next = self.starts.partition_point(|&start| start <= offset);
+        let (end, ends) = match self.starts.get(next) {
+            Some(&next) => (place(next).unwrap_or(usize::MAX), true),
+            None => (codestream.len(), self.complete),
+        };
+        place(offset)
+            .and_then(|start| codestream.get(start..end.min(codestream.len())))
+            .map(|data| Some(Packet { data, ends }))
             .ok_or_else(|| {
                 JxrError::Invalid(format!("tile packet {index} lies past the end of the data"))
             })
@@ -418,11 +451,13 @@ pub(super) fn read_quant(bits: &mut BitReader, components: usize) -> Result<Quan
 }
 
 /// Reads the index table and what else precedes the coded tiles, after
-/// [`read_headers`].
+/// [`read_headers`]. `complete` says that the last byte of the codestream is
+/// known to be its last.
 pub(super) fn read_packets(
     bits: &mut BitReader,
     headers: &Headers,
     codestream: &[u8],
+    complete: bool,
 ) -> Result<Packets, JxrError> {
     let tiles = (headers.tile_columns.len() - 1) * (headers.tile_rows.len() - 1);
     let packets = if headers.frequency {
@@ -456,7 +491,7 @@ pub(super) fn read_packets(
         .and_then(|count| bits.align().checked_add(count))
         .filter(|&base| base < codestream.len())
         .ok_or_else(|| invalid("the image has no coded tiles"))?;
-    Ok(Packets { base, offsets })
+    Ok(Packets::new(base, offsets, complete))
 }
 
 /// VLW_ESC( ): a length or an offset; `None` for an escape, which stands

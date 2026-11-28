@@ -37,6 +37,12 @@ const TRANSPOSED: [usize; 16] = [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 1
 /// by groups of 2 × 2.
 const BLOCK_ORDER: [usize; 16] = [0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15];
 
+/// Most bytes that may be left of a packet when its tile is read.
+/// Microsoft's encoders leave none. The standard allows other bytes between
+/// packets: a few, as of an encoder that starts them at whole words, are
+/// not taken for damage.
+const MAX_LEFT_OVER: usize = 8;
+
 /// What is wrong with a macroblock.
 type Damage = &'static str;
 
@@ -1092,12 +1098,15 @@ pub(super) struct Tile<'a> {
     /// Its position among the tiles, for messages.
     index: usize,
     readers: Readers<'a>,
+    /// Whether the packet of each reader is known to end with its data.
+    ends: Vec<bool>,
     /// TRIM_FLEXBITS.
     trim: u32,
     /// The planes: the image and its alpha, if it has one.
     planes: Vec<PlaneTile<'a>>,
-    /// Macroblock columns.
+    /// Macroblock columns and rows.
     columns: usize,
+    rows: usize,
     /// Macroblock rows read.
     row: usize,
 }
@@ -1119,11 +1128,12 @@ impl<'a> Tile<'a> {
             .map(|plane| PlaneTile::new(plane, columns))
             .collect();
         let mut readers = Vec::with_capacity(4);
+        let mut ends = Vec::with_capacity(4);
         let mut trim = 0;
         let packets_per_tile = if headers.frequency { bands } else { 1 };
         for packet in 0..packets_per_tile {
-            let data = packets.data(codestream, index * packets_per_tile + packet)?;
-            let Some(data) = data else {
+            let found = packets.packet(codestream, index * packets_per_tile + packet)?;
+            let Some(found) = found else {
                 // Writers leave out packets without content: those of the
                 // flexbits band when no coefficient has any. (If one has,
                 // reading it fails.)
@@ -1133,9 +1143,11 @@ impl<'a> Tile<'a> {
                     )));
                 }
                 readers.push(BitReader::new(&[]));
+                ends.push(true);
                 continue;
             };
-            let mut bits = BitReader::new(data);
+            let mut bits = BitReader::new(found.data);
+            ends.push(found.ends);
             // TILE_STARTCODE and ARBITRARY_BYTE.
             let start = bits.bits(24);
             bits.bits(8);
@@ -1159,9 +1171,11 @@ impl<'a> Tile<'a> {
         Ok(Self {
             index,
             readers: Readers { readers },
+            ends,
             trim,
             planes,
             columns,
+            rows: headers.tile_rows[row + 1] - headers.tile_rows[row],
             row: 0,
         })
     }
@@ -1218,6 +1232,25 @@ impl<'a> Tile<'a> {
             read.map_err(|damage| JxrError::Invalid(format!("{}: {damage}", place())))?;
         }
         self.row += 1;
+        if self.row == self.rows {
+            self.check_ends()?;
+        }
+        Ok(())
+    }
+
+    /// Checks that nothing is left of the tile's data. Where a bit of it is
+    /// wrong, what follows is taken for something else, and this is how it
+    /// shows.
+    fn check_ends(&self) -> Result<(), JxrError> {
+        for (reader, ends) in self.readers.readers.iter().zip(&self.ends) {
+            let left = reader.left_over();
+            if *ends && left > MAX_LEFT_OVER {
+                return Err(JxrError::Invalid(format!(
+                    "tile {}: {left} bytes of its data are left over",
+                    self.index
+                )));
+            }
+        }
         Ok(())
     }
 }

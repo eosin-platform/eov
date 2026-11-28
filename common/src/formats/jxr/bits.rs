@@ -97,6 +97,11 @@ impl<'a> BitReader<'a> {
         self.position() / 8
     }
 
+    /// The whole bytes that have not been consumed at all.
+    pub(super) fn left_over(&self) -> usize {
+        self.data.len().saturating_sub(self.position().div_ceil(8))
+    }
+
     /// Whether bits past the end of the data have been consumed.
     #[inline]
     pub(super) fn overrun(&self) -> bool {
@@ -135,8 +140,14 @@ mod tests {
         assert_eq!(reader.bits(8), 0x0F);
         assert_eq!(reader.position(), 16);
         assert!(!reader.overrun(), "exactly at the end");
+        assert_eq!(reader.left_over(), 0);
         reader.bits(1);
         assert!(reader.overrun());
+        assert_eq!(reader.left_over(), 0);
+        let mut bytes = BitReader::new(&[1, 2, 3, 4, 5, 6]);
+        assert_eq!(bytes.left_over(), 6);
+        bytes.bits(17);
+        assert_eq!(bytes.left_over(), 3);
         let mut empty = BitReader::new(&[]);
         assert!(!empty.overrun());
         assert!(!empty.flag());
