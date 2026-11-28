@@ -122,7 +122,8 @@ fn software_requested() -> bool {
 
 /// Wayland compositors place windows themselves and ignore positions
 /// requested by programs: say so when `--window-x`/`--window-y` were given
-/// (SH-17). Checked once the event loop runs, when the window exists.
+/// (SH-17). Checked once winit has created the window, which is after the
+/// event loop has run its first timers.
 pub(crate) fn warn_if_position_ignored(ui: &crate::AppWindow, geometry: WindowGeometry) {
     if geometry.x.is_none() && geometry.y.is_none() {
         return;
@@ -131,24 +132,32 @@ pub(crate) fn warn_if_position_ignored(ui: &crate::AppWindow, geometry: WindowGe
     {
         use slint::ComponentHandle;
         let ui = ui.as_weak();
-        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        let started = slint::spawn_local(async move {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             use slint::winit_030::WinitWindowAccessor;
             let Some(ui) = ui.upgrade() else {
                 return;
             };
-            let wayland = ui.window().with_winit_window(|window| {
-                window
-                    .window_handle()
-                    .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)))
-            });
-            if wayland == Some(true) {
+            let window = match ui.window().winit_window().await {
+                Ok(window) => window,
+                Err(err) => {
+                    tracing::warn!("Cannot tell whether --window-x and --window-y apply: {err}");
+                    return;
+                }
+            };
+            let wayland = window
+                .window_handle()
+                .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)));
+            if wayland {
                 tracing::warn!(
                     "--window-x and --window-y have no effect on Wayland: the compositor \
                      places windows"
                 );
             }
         });
+        if let Err(err) = started {
+            tracing::warn!("Cannot tell whether --window-x and --window-y apply: {err}");
+        }
     }
     #[cfg(not(target_os = "linux"))]
     let _ = ui;
