@@ -1,6 +1,6 @@
 [package]
 name = "eov"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2024"
 default-run = "eov"
 authors = ["Thomas Havlik <me@thavlik.dev>"]
@@ -29,10 +29,10 @@ required-features = ["windows-console-launcher"]
 
 [dependencies]
 # Common crate
-eov-common = { path = "../common", version = "1.1.0" }
+eov-common = { path = "../common", version = "1.1.1" }
 
 # Plugin API
-eov-plugin-api = { path = "../plugin_api", version = "1.1.0" }
+eov-plugin-api = { path = "../plugin_api", version = "1.1.1" }
 
 # Stable ABI for dynamic plugin loading
 abi_stable = { version = "0.11", default-features = false }
@@ -198,7 +198,7 @@ rspolib = "0.1.2"
 [dev-dependencies]
 eov-common = { path = "../common", features = ["test-support"] }
 # Tests that switch languages do so for their own thread only.
-eov-plugin-api = { path = "../plugin_api", version = "1.1.0", features = ["thread-local-language"] }
+eov-plugin-api = { path = "../plugin_api", version = "1.1.1", features = ["thread-local-language"] }
 eov-example-plugin = { path = "../plugin_api/example-plugin" }
 i-slint-backend-testing = { version = "1.19.0" }
 # Validates the viewer's WGSL (the same naga as wgpu's).

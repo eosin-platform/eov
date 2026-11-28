@@ -30,7 +30,7 @@ use eov_plugin_api::i18n::{isolate, tr};
 use semver::{Comparator, Op, Prerelease, Version, VersionReq};
 
 /// The plugin API version implemented by this host.
-pub const HOST_PLUGIN_API_VERSION: &str = "1.1.0";
+pub const HOST_PLUGIN_API_VERSION: &str = "1.1.1";
 
 /// The eov version of this build.
 pub fn host_version() -> Version {
