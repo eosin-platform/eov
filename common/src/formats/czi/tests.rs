@@ -1389,6 +1389,10 @@ fn mutated_files_never_panic() {
         }
         std::fs::write(&path, &bytes).unwrap();
         let _ = claim(&path);
+        if round % 4 == 0 {
+            // Opening also computes the channel statistics.
+            let _ = open(&path);
+        }
         let Ok(slide) = read(&path) else {
             continue;
         };
