@@ -20,9 +20,11 @@
 //! code tables and [`bits`] the bits), [`image`] turns them into pixels with
 //! the operators of [`transform`] and the overlap filters of [`lapped`].
 //!
-//! Where the text of the standard and the reference implementation
-//! (Microsoft's, which wrote nearly every file there is) disagree, this
-//! decoder does as the latter, and the code says so.
+//! In two details of the coefficients the text of the standard and the
+//! reference implementation (Microsoft's, which wrote nearly every file
+//! there is) disagree; this decoder does as the latter, and the code says
+//! where. It does not repeat the mistakes of that implementation's decoder
+//! (with hard tiles, and with trimmed flexbits next to an alpha plane).
 //!
 //! The files come from anywhere. Coefficients may be any numbers (their
 //! arithmetic wraps), every index into a table comes from a code table, a
