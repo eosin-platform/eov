@@ -2,14 +2,18 @@
 //! formats that keep their tiles in JPEG 2000 (VSI, DICOM).
 //!
 //! [`decode`] decodes a bare codestream or a JP2 file to one plane of
-//! samples for each component; [`info`] reads only the headers. Every
-//! combination of the standard's options is decoded, within these limits:
+//! samples for each component, [`decode_reduced`] without the highest
+//! resolutions; [`info`] reads only the headers. [`Jp2kImage::to_rgb8`],
+//! [`Jp2kImage::to_u16`] and [`Jp2kImage::to_i16`] give pixels at the image's
+//! resolution. Every combination of the standard's options is decoded,
+//! within these limits:
 //!
 //! - 1 to 8 components of 1 to 16 bits, signed or unsigned, with any
 //!   subsampling ([`Component::xrsiz`]; [`Jp2kImage::upsampled`]);
-//! - code-blocks of at most 30 bit-planes: 16 bits with ordinary
-//!   quantisation need about 22, a region of interest (max-shift) doubles
-//!   them.
+//! - code-blocks of at most 30 bit-planes: samples of 16 bits need about
+//!   20, a region of interest (max-shift) doubles that;
+//! - at most 65,535 tiles, and in large tiles neither precincts nor
+//!   code-blocks of a few samples each.
 //!
 //! Refused, with an error that says so: Part 2 extensions (other wavelets,
 //! component transforms and quantisers), high-throughput code-blocks (Part
@@ -20,10 +24,13 @@
 //! together, and damaged data is an error, never a panic. One kind of
 //! damage is tolerated: a codestream that simply ends inside the data of
 //! its last tile-part, as an interrupted copy does. Then the packets that
-//! are complete are decoded and [`Jp2kImage::complete`] is false, as long as
-//! they hold at least the smallest resolution of every component of that
-//! tile. (A codestream with an end, or with other tile-parts behind it,
-//! whose packets do not add up is damaged.)
+//! are complete are decoded, what is missing counts as zero, and
+//! [`Jp2kImage::complete`] is false; but the packets have to hold at least
+//! the first layer of the smallest resolution of every component of that
+//! tile. A codestream that says where it ends (with EOC, or with the length
+//! of its last tile-part) and whose packets do not add up to it is damaged.
+//! (Damage inside the compressed data of a code-block cannot be noticed,
+//! unless the stream has segmentation symbols.)
 //!
 //! | Module | |
 //! |---|---|
@@ -34,6 +41,8 @@
 //! | [`block`] | coding passes of code-blocks (Annex D) |
 //! | [`mq`] | the arithmetic decoder (Annex C) |
 //! | [`wavelet`] | inverse wavelet transforms (Annex F) |
+
+#![forbid(unsafe_code)]
 
 mod block;
 mod boxes;
@@ -115,8 +124,8 @@ pub(crate) struct Jp2kInfo {
     /// Width and height of the tiles.
     pub tile_width: u32,
     pub tile_height: u32,
-    /// Resolutions every component has (the main header's; a tile may
-    /// differ): the image can be decoded without up to one fewer.
+    /// Resolutions every component has, according to the main header (a tile
+    /// may differ). All but one can be left out ([`decode_reduced`]).
     pub resolutions: u8,
     /// Quality layers.
     pub layers: u16,
@@ -220,7 +229,7 @@ pub(crate) fn decode_reduced(data: &[u8], discard: u8, max_samples: u64) -> Resu
             yrsiz: component.dy,
             precision: component.precision,
             signed: component.signed,
-            samples: tile::zeros(width as usize * height as usize)?,
+            samples: tile::zeros(samples_of(width, height)?)?,
             x0,
             y0,
         });
@@ -258,8 +267,14 @@ pub(crate) fn decode_reduced(data: &[u8], discard: u8, max_samples: u64) -> Resu
     })
 }
 
+/// The samples of a plane.
+fn samples_of(width: u32, height: u32) -> Result<usize> {
+    usize::try_from(u64::from(width) * u64::from(height))
+        .map_err(|_| format!("out of memory for {width} × {height} samples"))
+}
+
 impl Component {
-    /// The largest and the smallest value a sample can have.
+    /// The smallest and the largest value a sample can have.
     fn range(&self) -> (i32, i32) {
         let half = 1 << (self.precision - 1);
         if self.signed {
@@ -305,7 +320,7 @@ impl Jp2kImage {
             .map(|x| nearest(x, self.x0, component.xrsiz, component.x0, component.width))
             .collect();
         let mut out: Vec<i32> = Vec::new();
-        out.try_reserve_exact(width * height)
+        out.try_reserve_exact(samples_of(self.width, self.height)?)
             .map_err(|_| format!("out of memory for {width} × {height} samples"))?;
         let stride = component.width as usize;
         for y in 0..self.height {
