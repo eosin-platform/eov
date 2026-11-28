@@ -28,6 +28,8 @@ const GROUP: &str = "Virtual Microscope Specimen";
 const MAX_KEY_FILE_BYTES: u64 = 64 << 10;
 /// Most image files of all layers together.
 const MAX_JPEGS: u64 = 1 << 16;
+/// Image files kept open once read; slides with more open them per read.
+const MAX_KEPT_FILES: u64 = 256;
 /// Bytes of one optimisation record.
 const RECORD_BYTES: u64 = 40;
 
@@ -117,10 +119,11 @@ fn member(dir: &Path, value: &str) -> Result<PathBuf, String> {
 }
 
 /// A JPEG image file of tiles (with restart markers, as OpenSlide
-/// requires of every VMS JPEG), with the hints `hints` makes for its
-/// layout.
+/// requires of every VMS JPEG), kept open when `keep`, with the hints
+/// `hints` makes for its layout.
 fn image_file(
     path: PathBuf,
+    keep: bool,
     hints: impl FnOnce(&Layout) -> Option<HintLoader>,
 ) -> Result<TiledJpeg, String> {
     let name = path
@@ -131,7 +134,7 @@ fn image_file(
     let len = std::fs::metadata(&path)
         .map_err(|error| format!("cannot read {name}: {error}"))?
         .len();
-    let file = FileRef::Path(path);
+    let file = FileRef::path(path, keep);
     let header = TiledJpeg::header_at(&file, 0, len).map_err(|error| format!("{name}: {error}"))?;
     if header.restart_interval == 0 {
         return Err(format!("{name} is a JPEG without restart markers"));
@@ -178,7 +181,8 @@ pub(super) fn stack(path: &Path, fewest: usize) -> Result<Option<Stack>, String>
         .map_err(|error| error.to_string())?
         .len();
     if len > MAX_KEY_FILE_BYTES {
-        return Err(format!("a key file of {len} bytes"));
+        // Not a key file OpenSlide would have read.
+        return Ok(None);
     }
     let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
@@ -245,6 +249,7 @@ pub(super) fn stack(path: &Path, fewest: usize) -> Result<Option<Stack>, String>
         .and_then(|value| member(dir, value).ok())
         .filter(|path| path.is_file());
 
+    let keep = layers.len() as u64 * cells <= MAX_KEPT_FILES;
     // Layer 0 first: the other layers must have its image file sizes.
     let mut order: Vec<i64> = layers.keys().copied().collect();
     order.sort_by_key(|&z| (z != 0, z));
@@ -257,7 +262,7 @@ pub(super) fn stack(path: &Path, fewest: usize) -> Result<Option<Stack>, String>
         let grid = broken
             .get(&z)
             .map_or_else(
-                || layer_grid(z, files, columns, rows, optimisation.as_ref()),
+                || layer_grid(z, files, columns, rows, optimisation.as_ref(), keep),
                 |error| Err(error.clone()),
             )
             .and_then(|grid| {
@@ -280,7 +285,7 @@ pub(super) fn stack(path: &Path, fewest: usize) -> Result<Option<Stack>, String>
     if grids.len() < fewest {
         return Ok(None);
     }
-    let map = image_file(map, |_| None).map_err(|error| format!("MapFile: {error}"))?;
+    let map = image_file(map, keep, |_| None).map_err(|error| format!("MapFile: {error}"))?;
     let mut map = Some(Grid::single(map));
     let mut planes = Vec::new();
     let mut openslide_plane = 0;
@@ -308,6 +313,7 @@ fn layer_grid(
     columns: u32,
     rows: u32,
     optimisation: Option<&PathBuf>,
+    keep: bool,
 ) -> Result<Grid, String> {
     let mut jpegs = Vec::with_capacity(files.len());
     let mut record = 0u64;
@@ -319,7 +325,7 @@ fn layer_grid(
                 cell as u64 / u64::from(columns)
             )
         })?;
-        jpegs.push(image_file(file, |layout| {
+        jpegs.push(image_file(file, keep, |layout| {
             // The optimisation records are those of layer 0's files.
             let optimisation = optimisation.filter(|_| z == 0)?;
             let first = record;

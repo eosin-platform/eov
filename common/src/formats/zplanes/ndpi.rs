@@ -101,12 +101,11 @@ enum Number {
 }
 
 /// An open NDPI file.
-struct Ndpi<'a> {
-    path: &'a Path,
+struct Ndpi {
     file: Arc<PositionalFile>,
 }
 
-impl Ndpi<'_> {
+impl Ndpi {
     fn read(&self, offset: u64, len: u64) -> Result<Vec<u8>, String> {
         self.file
             .read_vec_at(offset, len)
@@ -162,7 +161,7 @@ impl Ndpi<'_> {
                 low: [raw[8], raw[9], raw[10], raw[11]],
                 high: u32::from_le_bytes([high[0], high[1], high[2], high[3]]),
             };
-            ifd.entries.entry(tag).or_insert(entry);
+            ifd.entries.insert(tag, entry);
         }
         Ok((ifd, next))
     }
@@ -352,10 +351,8 @@ fn level(ndpi: &Ndpi, ifd: &Ifd) -> Result<PlaneLevel, String> {
         let low_entry = ifd.entries.get(&NDPI_MCU_STARTS).copied();
         let high_entry = ifd.entries.get(&NDPI_MCU_STARTS_HIGH).copied();
         let file = Arc::clone(&ndpi.file);
-        let path = ndpi.path.to_path_buf();
         Box::new(move || {
             let ndpi = Ndpi {
-                path: &path,
                 file: Arc::clone(&file),
             };
             let mut tags = Ifd::default();
@@ -388,7 +385,6 @@ fn level(ndpi: &Ndpi, ifd: &Ifd) -> Result<PlaneLevel, String> {
 pub(super) fn stack(path: &Path, fewest: usize) -> Result<Option<Stack>, String> {
     let file = PositionalFile::open(path).map_err(|error| error.to_string())?;
     let ndpi = Ndpi {
-        path,
         file: Arc::new(file),
     };
     let ifds = ndpi.ifds()?;

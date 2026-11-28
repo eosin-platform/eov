@@ -79,6 +79,9 @@ fn find_stack(path: &Path, fewest: usize) -> std::result::Result<Option<Stack>, 
         .map_err(|error| format!("cannot read the file: {error}"))?;
     if ndpi::is_ndpi_header(&head[..read]) {
         ndpi::stack(path, fewest)
+    } else if head[..read].starts_with(b"MM\0*") {
+        // Hamamatsu scanners write little-endian files.
+        Err("a big-endian TIFF".into())
     } else {
         vms::stack(path, fewest)
     }

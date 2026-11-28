@@ -104,6 +104,9 @@ pub(super) struct Header {
     pub height: u32,
     /// MCUs per restart interval (0: no restart markers).
     pub restart_interval: u32,
+    /// Whether it is a progressive JPEG, whose restart intervals are not
+    /// tiles.
+    progressive: bool,
     pub mcu_width: u32,
     pub mcu_height: u32,
     /// Bytes of the header in the file: the entropy-coded data starts this
@@ -121,6 +124,7 @@ impl Header {
         let mut template = vec![0xFF, 0xD8];
         let mut pos = 2usize;
         let mut frame: Option<Frame> = None;
+        let mut progressive = false;
         let mut restart_interval = 0u32;
         loop {
             match data.get(pos) {
@@ -159,17 +163,18 @@ impl Header {
             let segment = data.get(pos - 2..end).ok_or(HeaderError::Truncated)?;
             let payload = &segment[4..];
             match marker {
-                0xC0 | 0xC1 => {
+                0xC0..=0xC2 => {
                     if frame.is_some() {
                         return Err("two JPEG frame headers".into());
                     }
+                    progressive = marker == 0xC2;
                     // The size follows the marker, the length and the
                     // sample precision.
                     frame = Some(parse_frame(payload, template.len() + 5)?);
                     template.extend_from_slice(segment);
                 }
-                0xC2 | 0xC6 | 0xCA | 0xCE => {
-                    return Err("progressive JPEG (restart intervals cannot be tiles)".into());
+                0xC6 | 0xCA | 0xCE => {
+                    return Err("a hierarchical or arithmetic progressive JPEG".into());
                 }
                 0xC3 | 0xC5 | 0xC7 | 0xCB | 0xCF | 0xDE | 0xDF => {
                     return Err("lossless or hierarchical JPEG".into());
@@ -199,6 +204,7 @@ impl Header {
                         width: frame.width,
                         height: frame.height,
                         restart_interval,
+                        progressive,
                         mcu_width: frame.max_h * 8,
                         mcu_height: frame.max_v * 8,
                         length: end as u64,
@@ -314,6 +320,9 @@ impl Layout {
                 interval_rows: 0,
             });
         }
+        if header.progressive {
+            return Err("progressive JPEG (restart intervals cannot be tiles)".into());
+        }
         let mcus_across = width.div_ceil(header.mcu_width);
         let interval = header.restart_interval;
         if interval > mcus_across || !mcus_across.is_multiple_of(interval) {
@@ -366,8 +375,9 @@ impl Layout {
 pub(super) enum FileRef {
     /// A file kept open (an NDPI file, shared by its levels).
     Shared(Arc<PositionalFile>),
-    /// A file opened for each read (VMS slides have many image files).
-    Path(PathBuf),
+    /// A file opened when it is read (an image file of a VMS slide), and
+    /// kept open from then on when it is one of few (`Some`).
+    Path(PathBuf, Option<OnceLock<PositionalFile>>),
 }
 
 enum Handle<'a> {
@@ -387,17 +397,37 @@ impl std::ops::Deref for Handle<'_> {
 }
 
 impl FileRef {
+    /// A file at `path`, kept open once it is read when `keep`.
+    pub(super) fn path(path: PathBuf, keep: bool) -> Self {
+        Self::Path(path, keep.then(OnceLock::new))
+    }
+
     fn open(&self) -> Result<Handle<'_>, String> {
         match self {
             FileRef::Shared(file) => Ok(Handle::Borrowed(file)),
-            FileRef::Path(path) => PositionalFile::open(path)
-                .map(Handle::Owned)
-                .map_err(|error| {
+            FileRef::Path(path, kept) => {
+                if let Some(file) = kept.as_ref().and_then(OnceLock::get) {
+                    return Ok(Handle::Borrowed(file));
+                }
+                let file = PositionalFile::open(path).map_err(|error| {
                     format!(
                         "cannot open {}: {error}",
                         path.file_name().unwrap_or_default().to_string_lossy()
                     )
-                }),
+                })?;
+                let Some(kept) = kept else {
+                    return Ok(Handle::Owned(file));
+                };
+                // Another thread may have opened it in the meantime.
+                let _ = kept.set(file);
+                match kept.get() {
+                    Some(file) => Ok(Handle::Borrowed(file)),
+                    None => Err(format!(
+                        "cannot open {}",
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    )),
+                }
+            }
         }
     }
 }
@@ -574,10 +604,6 @@ impl TiledJpeg {
             found: Mutex::new(None),
             scanning: Mutex::new(()),
         })
-    }
-
-    pub(super) fn header(&self) -> &Header {
-        &self.header
     }
 
     /// Absolute offset of the first interval's entropy-coded data.

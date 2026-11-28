@@ -689,7 +689,7 @@ fn broken_plane_tables_are_replaced_by_scanning() {
     let (jpeg, starts) = restart_jpeg(&pattern(width, height, 0), width, height, 16);
     let path = dir.path().join("strip.jpg");
     std::fs::write(&path, &jpeg).unwrap();
-    let file = FileRef::Path(path.clone());
+    let file = FileRef::path(path.clone(), false);
     let header = TiledJpeg::header_at(&file, 0, jpeg.len() as u64).unwrap();
     assert_eq!(
         (header.width, header.height, header.restart_interval),
@@ -706,8 +706,10 @@ fn broken_plane_tables_are_replaced_by_scanning() {
         (128, 8, 4, 8)
     );
     let tiles = |hints: Option<restart::HintLoader>| -> Vec<Vec<u8>> {
+        // Opened once, or for every read.
+        let keep = hints.is_some();
         let jpeg = TiledJpeg::new(
-            FileRef::Path(path.clone()),
+            FileRef::path(path.clone(), keep),
             0,
             std::fs::metadata(&path).unwrap().len(),
             header.clone(),
@@ -810,13 +812,29 @@ fn corrupt_headers_are_errors_not_panics() {
             let _ = restart::Header::parse(&bad);
         }
     }
-    // Progressive, single-component and arithmetic JPEGs cannot be tiles.
-    for (at, marker) in [(0usize, 0xC2u8), (0, 0xC9)] {
-        let sof = jpeg.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+    // Arithmetic-coded JPEGs are refused, progressive ones cannot be tiles.
+    let sof = jpeg.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+    let marked = |marker: u8| {
         let mut bad = jpeg.clone();
-        bad[sof + 1 + at] = marker;
-        assert!(restart::Header::parse(&bad).is_err());
-    }
+        bad[sof + 1] = marker;
+        restart::Header::parse(&bad)
+    };
+    assert!(marked(0xC9).is_err());
+    let progressive = marked(0xC2).unwrap();
+    assert!(restart::Layout::of(&progressive, 128, 16).is_err());
+    // One whose intervals are not tiles is one tile.
+    let mut whole = encode(&pattern(128, 16, 0), 128, 16);
+    let at = whole.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+    whole[at + 1] = 0xC2;
+    let layout = restart::Layout::of(&restart::Header::parse(&whole).unwrap(), 128, 16).unwrap();
+    assert_eq!(
+        (
+            layout.tile_width,
+            layout.tiles_down,
+            layout.intervals_across
+        ),
+        (128, 1, 0)
+    );
     // A wrong size makes no sense of tiles.
     assert!(restart::Layout::of(&header, 100, 16).is_err());
     assert!(restart::Layout::of(&header, 0, 16).is_err());
