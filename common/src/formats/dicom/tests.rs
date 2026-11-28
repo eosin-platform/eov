@@ -682,6 +682,16 @@ fn matches_openslide_on_a_sample() {
             Some(_) => {}
         }
     }
+    // Including what OpenSlide derives (levels, pixel size, identity, …).
+    let different: Vec<String> = theirs
+        .property_map()
+        .iter()
+        .filter(|(key, value)| {
+            key.starts_with("openslide.") && ours.property_map.get(*key) != Some(*value)
+        })
+        .map(|(key, value)| format!("{key}={value:?} vs {:?}", ours.property_map.get(key)))
+        .collect();
+    assert!(different.is_empty(), "{different:?}");
     let extra: Vec<&String> = ours
         .property_map
         .keys()
