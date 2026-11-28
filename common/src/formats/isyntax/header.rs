@@ -263,11 +263,10 @@ impl Range {
         let start = numbers.next()??;
         let step = numbers.next()??;
         let end = numbers.next()??;
-        (start.abs() <= 1 << 40 && step.abs() <= 1 << 40 && end.abs() <= 1 << 40).then_some(Self {
-            start,
-            step,
-            end,
-        })
+        [start, step, end]
+            .iter()
+            .all(|value| value.unsigned_abs() <= 1 << 40)
+            .then_some(Self { start, step, end })
     }
 
     /// Number of values, as libisyntax counts them.
@@ -717,7 +716,7 @@ fn cluster_template(template: Node<'_, '_>) -> ClusterTemplate {
                             .ok()
                             .and_then(|dimension| block.get_mut(dimension))
                         {
-                            *value += offset;
+                            *value = value.saturating_add(offset);
                         }
                     }
                     block

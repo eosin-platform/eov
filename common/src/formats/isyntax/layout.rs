@@ -253,8 +253,8 @@ fn cluster_table(table: &[u8], templates: &[ClusterTemplate], name: &str) -> Res
             let size = u32_at(table, sizes + 4 * index).unwrap_or(0);
             let [x, y, colour, scale, coefficient] = *block;
             listed.push(Listed {
-                x: cluster_x + x,
-                y: cluster_y + y,
+                x: cluster_x.saturating_add(x),
+                y: cluster_y.saturating_add(y),
                 colour: u32::try_from(colour).unwrap_or(u32::MAX),
                 scale: u32::try_from(scale).unwrap_or(u32::MAX),
                 // iSyntax 2 numbers the coefficients differently: 3 is LL.
@@ -325,8 +325,8 @@ pub(crate) fn read(header: &Header, file: &PositionalFile, name: &str) -> Result
         }
         let s = block.scale;
         let first = (3i64 << s) - 2 + if block.low { 1i64 << s } else { 0 };
-        let x = block.x - wsi.origin_x - first;
-        let y = block.y - wsi.origin_y - first;
+        let x = block.x.saturating_sub(wsi.origin_x).saturating_sub(first);
+        let y = block.y.saturating_sub(wsi.origin_y).saturating_sub(first);
         let (columns, rows) = (grid_width >> s, grid_height >> s);
         let (span_x, span_y) = (((2 * bw) << s) as i64, ((2 * bh) << s) as i64);
         if x < 0 || y < 0 || (x / span_x) as u64 >= columns || (y / span_y) as u64 >= rows {

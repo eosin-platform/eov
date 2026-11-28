@@ -350,8 +350,30 @@ fn damaged_files_fail_to_open_or_read_without_panicking() {
     for round in 0..rounds {
         let good = &files[(round as usize / 4) % files.len()];
         let mut damaged = good.clone();
-        match round % 4 {
+        match round % 5 {
             0 => damaged.truncate(random.below(damaged.len() as u64) as usize),
+            4 => {
+                // Numbers of the header replaced.
+                let header = good.iter().position(|&b| b == 4).unwrap();
+                let digits: Vec<usize> = (0..header)
+                    .filter(|&at| good[at].is_ascii_digit())
+                    .collect();
+                for _ in 0..=random.below(3) {
+                    let values: [&str; 8] = [
+                        "99999999999999999999",
+                        "-1",
+                        "0",
+                        "2147483647",
+                        "4294967296",
+                        "1099511627776",
+                        "-9223372036854775808",
+                        "1e30",
+                    ];
+                    let value = values[random.below(8) as usize].as_bytes();
+                    let at = digits[random.below(digits.len() as u64) as usize];
+                    damaged.splice(at..at + 1, value.iter().copied());
+                }
+            }
             1 => {
                 for _ in 0..=random.below(8) {
                     let at = random.below(damaged.len() as u64) as usize;
@@ -366,7 +388,7 @@ fn damaged_files_fail_to_open_or_read_without_panicking() {
                     damaged[at] = random.next() as u8;
                 }
             }
-            _ => {
+            3 => {
                 // Damage in the header.
                 let header = good.iter().position(|&b| b == 4).unwrap();
                 for _ in 0..=random.below(8) {
@@ -374,6 +396,7 @@ fn damaged_files_fail_to_open_or_read_without_panicking() {
                     damaged[at] = random.next() as u8;
                 }
             }
+            _ => unreachable!(),
         }
         std::fs::write(&path, &damaged).unwrap();
         if let Ok(wsi) = WsiFile::open(&path) {
