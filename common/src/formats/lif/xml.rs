@@ -27,7 +27,7 @@
 use roxmltree::Node;
 
 /// Most XML nodes parsed.
-const MAX_XML_NODES: u32 = 8_000_000;
+const MAX_XML_NODES: u32 = 4_000_000;
 /// Deepest element nesting parsed (LAS X writes about 15 levels). The XML
 /// parser recurses for every level, so deeper input must never reach it:
 /// it would run out of stack.

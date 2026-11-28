@@ -27,13 +27,13 @@ const MARKER: u8 = 0x2A;
 pub(super) const HEADER_PREFIX: u64 = 13;
 /// Largest XML description read, in UTF-16 code units (files with
 /// thousands of images have descriptions of tens of megabytes).
-pub(super) const MAX_XML_UNITS: u64 = 96 << 20;
+pub(super) const MAX_XML_UNITS: u64 = 64 << 20;
 /// UTF-16 code units decoded at once while reading the XML.
 const XML_CHUNK_UNITS: u64 = 1 << 19;
 /// Longest memory block ID read, in UTF-16 code units.
 const MAX_ID_UNITS: u32 = 1024;
 /// Most memory blocks walked (a file has about two per image).
-pub(super) const MAX_BLOCKS: usize = 1 << 20;
+pub(super) const MAX_BLOCKS: usize = 1 << 18;
 
 /// Whether `head`, the first bytes of a file, starts like a LIF file: the
 /// test value, then the marker.

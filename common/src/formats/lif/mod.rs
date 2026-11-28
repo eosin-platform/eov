@@ -13,15 +13,25 @@
 //! eov offers no way to open them.
 //!
 //! - 8-, 16- (and 12-in-16-) and 32-bit integer and 32- and 64-bit float
-//!   channels are a channel slide, with the channels' dye names and the
+//!   channels make a channel slide, named after their dyes and drawn in the
 //!   colours of their LUTs; λ series add a channel per wavelength;
-//! - the three 8-bit channels of a colour camera are a colour slide;
-//! - Z-stacks are focal planes, time series time points;
+//! - the three 8-bit channels of a colour camera make a colour slide
+//!   (`ChannelTag`, or LUTs of interleaved channels);
+//! - Z-stacks are focal planes, time series are time points;
 //! - the tiles of a tile scan are placed at their stage positions, later
-//!   tiles over earlier ones, without blending; areas no tile covers hold
-//!   no data;
-//! - the pixel size comes from the X and Y dimensions, the objective from
-//!   the hardware settings, the scan date from the first time stamp.
+//!   tiles over earlier ones, without blending or registration; areas no
+//!   tile covers hold no data;
+//! - the pixel size comes from the X and Y dimensions: their `Length`
+//!   spans the centres of the first and last pixel, so it covers one step
+//!   less than the number of pixels (LAS X writes a merged tile scan with
+//!   exactly the pixel size of its tiles only then);
+//! - the objective comes from the hardware settings, the scan date from
+//!   the first time stamp.
+//!
+//! What eov refuses, per image: X or Y dimensions missing (line scans),
+//! other dimensions than X, Y, Z, T, λ and mosaic tiles, bit-packed or
+//! unsupported sample types, mixed sample types, and tile scans of more
+//! than 65,536 tiles; the file opens if any other image can be shown.
 //!
 //! LIF stores no pyramid: [`reader`] computes coarser levels from the full
 //! resolution samples (and explains how).

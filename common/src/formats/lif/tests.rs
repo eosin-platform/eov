@@ -9,6 +9,7 @@ use super::*;
 use crate::WsiFile;
 use crate::channels::SampleType;
 use crate::formats::raster::{LevelRect, Plane};
+use crate::ome_tiff::tiff::PositionalFile;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -746,6 +747,111 @@ fn strong_downsampling_reads_evenly_spaced_rows() {
 }
 
 #[test]
+fn stage_flips_and_swaps_move_the_tiles() {
+    let dir = tempfile::tempdir().unwrap();
+    // Four 40 × 30 tiles 36 and 27 pixels apart along the stage axes.
+    let with = |attributes: &str| {
+        let mut image = mosaic_image();
+        let (tiles, _) = image.tile_scan.clone().unwrap();
+        image.tile_scan = Some((tiles, attributes.into()));
+        image
+    };
+    let path = write(&dir, "flip.lif", &lif_bytes(&[with("FlipX=\"1\"")], 2));
+    let slide = open_image(&path, None).unwrap();
+    assert_eq!((slide.levels[0].width, slide.levels[0].height), (76, 57));
+    let values = channel_values(&slide, 0, plane(0, 0), 0, rect(0, 0, 76, 1));
+    // The tile at the larger PosX is now on the left.
+    assert_eq!(values[0], 100);
+    assert_eq!(values[39], 139);
+    assert_eq!(values[40], 4);
+    assert_eq!(values[75], 39);
+
+    // Swapped axes: PosX moves tiles down, PosY to the right.
+    let path = write(&dir, "swap.lif", &lif_bytes(&[with("SwapXY=\"1\"")], 2));
+    let slide = open_image(&path, None).unwrap();
+    assert_eq!((slide.levels[0].width, slide.levels[0].height), (67, 66));
+    let values = channel_values(&slide, 0, plane(0, 0), 0, rect(0, 36, 10, 1));
+    assert_eq!(values[5], 105);
+}
+
+#[test]
+fn coarse_levels_fade_at_the_edges_of_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    // Two 301-pixel wide fields, 399 pixels of gap between them.
+    let mut image = TestImage::new("Fields", 301, 40);
+    image.channels = 3;
+    image.tags = vec![1, 2, 3];
+    image.order = vec![
+        Axis::C,
+        Axis::X,
+        Axis::Y,
+        Axis::Z,
+        Axis::T,
+        Axis::M,
+        Axis::L,
+    ];
+    image.tiles = 2;
+    image.pixel_m = 1e-6;
+    image.tile_scan = Some((
+        "<Tile FieldX=\"0\" FieldY=\"0\" PosX=\"0.01\" PosY=\"0.02\"/>\
+         <Tile FieldX=\"1\" FieldY=\"0\" PosX=\"0.0107\" PosY=\"0.02\"/>"
+            .into(),
+        String::new(),
+    ));
+    image.fill(|at| if at.m == 0 { 60 } else { 180 });
+    let path = write(&dir, "fields.lif", &lif_bytes(&[image], 2));
+    let slide = open_image(&path, None).unwrap();
+    assert_eq!((slide.levels[0].width, slide.levels[0].height), (1001, 40));
+    assert_eq!(slide.levels[1].width, 501);
+    let mut out = vec![0u8; 501 * 20 * 4];
+    slide
+        .reader
+        .read_rgb(1, plane(0, 0), rect(0, 0, 501, 20), &mut out)
+        .unwrap();
+    let pixel = |x: usize, y: usize| {
+        let at = (y * 501 + x) * 4;
+        [out[at], out[at + 1], out[at + 2], out[at + 3]]
+    };
+    assert_eq!(pixel(149, 3), [60, 60, 60, 255]);
+    // Half of this block is in the field.
+    assert_eq!(pixel(150, 3), [60, 60, 60, 128]);
+    assert_eq!(pixel(151, 3), [0, 0, 0, 0]);
+    assert_eq!(pixel(349, 3), [0, 0, 0, 0]);
+    assert_eq!(pixel(350, 3), [180, 180, 180, 255]);
+    // The last column is half outside the canvas: what is inside it is
+    // covered.
+    assert_eq!(pixel(500, 3), [180, 180, 180, 255]);
+}
+
+#[test]
+fn float_means_leave_out_nan() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut image = TestImage::new("NaN", 600, 4);
+    image.bytes = 4;
+    image.bits = 32;
+    image.data_type = 1;
+    image.fill(|at| {
+        let value = if at.x == 10 { f32::NAN } else { at.x as f32 };
+        u64::from(value.to_bits())
+    });
+    let path = write(&dir, "nan.lif", &lif_bytes(&[image], 2));
+    let slide = open_image(&path, None).unwrap();
+    let mut out = vec![0u8; 8];
+    slide
+        .reader
+        .read_channel(1, plane(0, 0), 0, rect(5, 0, 2, 1), &mut out)
+        .unwrap();
+    // Columns 10 and 11: only 11 counts; 12 and 13: both.
+    let values: Vec<f32> = out
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_ne_bytes(*b))
+        .collect();
+    assert_eq!(values, vec![11.0, 12.5]);
+}
+
+#[test]
 fn the_largest_image_is_shown_and_every_image_is_listed() {
     let dir = tempfile::tempdir().unwrap();
     let mut small = TestImage::new("Small", 30, 30);
@@ -977,7 +1083,13 @@ fn corrupted_files_never_panic() {
         state
     };
     let path = dir.path().join("fuzz.lif");
-    for round in 0..300 {
+    // More rounds, when asked for: `EOV_FUZZ_ROUNDS=20000`.
+    let rounds = std::env::var("EOV_FUZZ_ROUNDS")
+        .ok()
+        .and_then(|rounds| rounds.parse().ok())
+        .unwrap_or(300u32);
+    let mut opened = 0u32;
+    for round in 0..rounds {
         let mut bytes = good.clone();
         for _ in 0..1 + next() % 4 {
             // Digits and quotes of the description, or block headers.
@@ -1000,26 +1112,43 @@ fn corrupted_files_never_panic() {
         std::fs::write(&path, &bytes).unwrap();
         let _ = claim(&path);
         if let Ok(slide) = open_image(&path, None) {
-            let level = slide.levels.len() as u32 - 1;
-            let (w, h) = (
-                slide.levels[level as usize].width,
-                slide.levels[level as usize].height,
-            );
-            let r = rect(0, 0, w.min(64) as u32, h.min(64) as u32);
-            match &slide.kind {
-                RasterKind::Rgb => {
-                    let mut out = vec![0u8; r.pixels() * 4];
-                    let _ = slide.reader.read_rgb(level, plane(0, 0), r, &mut out);
-                }
-                RasterKind::Channels { sample_type, .. } => {
-                    let mut out = vec![0u8; r.pixels() * sample_type.bytes()];
-                    let _ = slide
-                        .reader
-                        .read_channel(level, plane(0, 0), 0, r, &mut out);
+            opened += 1;
+            // Reading the far corner of every level, plane and channel
+            // reaches the offsets a corrupted description can get wrong.
+            let last = plane(slide.focal_planes - 1, slide.time_points - 1);
+            for (level, info) in slide.levels.iter().enumerate() {
+                let level = level as u32;
+                let width = info.width.min(96) as u32;
+                let height = info.height.min(96) as u32;
+                let corner = rect(
+                    info.width - u64::from(width),
+                    info.height - u64::from(height),
+                    width,
+                    height,
+                );
+                match &slide.kind {
+                    RasterKind::Rgb => {
+                        let mut out = vec![0u8; corner.pixels() * 4];
+                        let _ = slide.reader.read_rgb(level, last, corner, &mut out);
+                    }
+                    RasterKind::Channels {
+                        channels,
+                        sample_type,
+                        ..
+                    } => {
+                        for channel in [0, channels.len() as u32 - 1] {
+                            let mut out = vec![0u8; corner.pixels() * sample_type.bytes()];
+                            let _ = slide
+                                .reader
+                                .read_channel(level, last, channel, corner, &mut out);
+                        }
+                    }
                 }
             }
         }
     }
+    eprintln!("{opened} of {rounds} corrupted files opened");
+    assert!(opened > rounds / 10, "the corruptions leave little to test");
 }
 
 // Real samples (ignored; see the module documentation).
@@ -1072,6 +1201,81 @@ fn print_properties(wsi: &WsiFile) {
     }
 }
 
+/// The bytes of a memory block of a real sample, read without the reader.
+struct RawBlock {
+    file: PositionalFile,
+    offset: u64,
+}
+
+impl RawBlock {
+    fn find(path: &Path, id: &str) -> Self {
+        let file = PositionalFile::open(path).unwrap();
+        let header = container::read_header(&file).unwrap();
+        let blocks = container::scan_blocks(&file, header.blocks_start, true);
+        let offset = blocks.by_id[id].offset;
+        Self { file, offset }
+    }
+
+    /// `len` bytes at `offset` of the block.
+    fn bytes(&self, offset: u64, len: usize) -> Vec<u8> {
+        self.file
+            .read_vec_at(self.offset + offset, len as u64)
+            .unwrap()
+    }
+}
+
+/// 8-bit fields of `field.0` × `field.1` pixels, painted in order onto a
+/// canvas, at the places `at`. `frame(m)` gives the bytes of field `m`.
+fn paint(
+    canvas: (usize, usize),
+    field: (usize, usize),
+    at: &[(usize, usize)],
+    frame: impl Fn(usize) -> Vec<u8>,
+) -> Vec<u8> {
+    let mut out = vec![0u8; canvas.0 * canvas.1];
+    for (m, &(x, y)) in at.iter().enumerate() {
+        let bytes = frame(m);
+        for row in 0..field.1 {
+            let start = (y + row) * canvas.0 + x;
+            out[start..start + field.0].copy_from_slice(&bytes[row * field.0..(row + 1) * field.0]);
+        }
+    }
+    out
+}
+
+/// The values of a whole level of an image (opened by index) through the
+/// reader.
+fn level_values(slide: &RasterSlide, level: u32, plane_: Plane, channel: u32) -> Vec<u8> {
+    let info = slide.levels[level as usize];
+    let (w, h) = (info.width as u32, info.height as u32);
+    let mut out = vec![0u8; w as usize * h as usize];
+    slide
+        .reader
+        .read_channel(level, plane_, channel, rect(0, 0, w, h), &mut out)
+        .unwrap();
+    out
+}
+
+/// The 2 × 2 box filter of an 8-bit image (the last row and column can be
+/// half a pixel).
+fn halved(pixels: &[u8], width: usize, height: usize) -> Vec<u8> {
+    let (w, h) = (width.div_ceil(2), height.div_ceil(2));
+    let mut out = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let (mut sum, mut count) = (0u32, 0u32);
+            for yy in 2 * y..(2 * y + 2).min(height) {
+                for xx in 2 * x..(2 * x + 2).min(width) {
+                    sum += u32::from(pixels[yy * width + xx]);
+                    count += 1;
+                }
+            }
+            out.push(((2 * sum + count) / (2 * count)) as u8);
+        }
+    }
+    out
+}
+
 #[test]
 #[ignore = "needs EOV_LIF_SAMPLES"]
 fn real_sample_mixed_scan_types() {
@@ -1087,6 +1291,36 @@ fn real_sample_mixed_scan_types() {
     let set = wsi.channels().unwrap();
     for channel in &set.channels {
         eprintln!("{} {:?} {:?}", channel.name, channel.color, channel.stats);
+    }
+    // Every sample, against the bytes of the file: 64 × 64 fields of 8-bit
+    // samples in the order X, Y, channel, Z, tile, time, placed at the
+    // stage positions (33 pixels apart).
+    let block = RawBlock::find(&path, "MemBlock_86");
+    let slide = open_image(&path, None).unwrap();
+    for t in 0..2u32 {
+        for z in 0..3u32 {
+            for c in 0..2u32 {
+                let expected = paint(
+                    (97, 97),
+                    (64, 64),
+                    &[(0, 0), (0, 33), (33, 0), (33, 33)],
+                    |m| {
+                        block.bytes(
+                            u64::from(c) * 4096
+                                + u64::from(z) * 8192
+                                + m as u64 * 24_576
+                                + u64::from(t) * 98_304,
+                            4096,
+                        )
+                    },
+                );
+                assert_eq!(
+                    level_values(&slide, 0, plane(z, t), c),
+                    expected,
+                    "z {z} t {t} c {c}"
+                );
+            }
+        }
     }
     for t in 0..2 {
         wsi.set_time_point(t).unwrap();
@@ -1118,6 +1352,55 @@ fn real_sample_project007() {
     let set = wsi.channels().unwrap();
     for channel in &set.channels {
         eprintln!("{} {:?} {:?}", channel.name, channel.color, channel.stats);
+    }
+    // Every sample of one focal plane of the two tile scans, against the
+    // bytes of the file: "Cell 1" is four 512 × 512 fields (X, Y, Z,
+    // channel, tile; the stage moved 460 pixels) and "Cell 1 Merged" a
+    // single 981 × 975 image (X, Y, Z, channel). Level 1 is the 2 × 2 box
+    // filter of it.
+    let z = 5u32;
+    for (index, id, canvas, field, at, z_inc, c_inc, m_inc) in [
+        (
+            2,
+            "MemBlock_2646",
+            (972, 972),
+            (512, 512),
+            vec![(0, 0), (460, 0), (460, 460), (0, 460)],
+            262_144u64,
+            3_145_728u64,
+            12_582_912u64,
+        ),
+        (
+            3,
+            "MemBlock_2647",
+            (981, 975),
+            (981, 975),
+            vec![(0, 0)],
+            956_475u64,
+            11_477_700u64,
+            0,
+        ),
+    ] {
+        let block = RawBlock::find(&path, id);
+        let slide = open_image(&path, Some(index)).unwrap();
+        for c in 0..4u32 {
+            let expected = paint(canvas, field, &at, |m| {
+                block.bytes(
+                    u64::from(c) * c_inc + u64::from(z) * z_inc + m as u64 * m_inc,
+                    field.0 * field.1,
+                )
+            });
+            assert_eq!(
+                level_values(&slide, 0, plane(z, 0), c),
+                expected,
+                "image {index} channel {c}"
+            );
+            assert_eq!(
+                level_values(&slide, 1, plane(z, 0), c),
+                halved(&expected, canvas.0, canvas.1),
+                "image {index} channel {c}, level 1"
+            );
+        }
     }
     for z in [2, 6, 9] {
         wsi.set_focal_plane(z).unwrap();
@@ -1172,98 +1455,4 @@ fn real_sample_project007() {
         eprintln!("image {index} {name:?}: {w} x {h}");
         save_png(&format!("project007-image{index}.png"), w, h, out);
     }
-}
-
-/// Writes the raw values of every channel of `slide` at level 0 and the
-/// plane (z, t), one file per channel (`<name>-z<z>-t<t>-c<c>.raw`), for
-/// an independent check of where samples come from.
-fn dump_raw(slide: &RasterSlide, name: &str, z: u32, t: u32) {
-    let (w, h) = (slide.levels[0].width as u32, slide.levels[0].height as u32);
-    let RasterKind::Channels {
-        channels,
-        sample_type,
-        ..
-    } = &slide.kind
-    else {
-        panic!("expected channels");
-    };
-    for c in 0..channels.len() as u32 {
-        let mut out = vec![0u8; w as usize * h as usize * sample_type.bytes()];
-        slide
-            .reader
-            .read_channel(0, plane(z, t), c, rect(0, 0, w, h), &mut out)
-            .unwrap();
-        let path = out_dir().join(format!("{name}-z{z}-t{t}-c{c}.raw"));
-        std::fs::write(&path, out).unwrap();
-        eprintln!("wrote {} ({w} x {h})", path.display());
-    }
-}
-
-#[test]
-#[ignore = "needs EOV_LIF_SAMPLES; dumps raw values for external checks"]
-fn real_sample_raw_dumps() {
-    if let Some(path) = sample("PR2729_frameOrderCombinedScanTypes.lif") {
-        let slide = open_image(&path, None).unwrap();
-        for (z, t) in [(0, 0), (2, 0), (1, 1), (2, 1)] {
-            dump_raw(&slide, "michael", z, t);
-        }
-    }
-    if let Some(path) = sample("Project007.lif") {
-        for (index, name, z) in [(2, "cell1", 5), (3, "merged", 5), (0, "zoom1.5", 3)] {
-            let slide = open_image(&path, Some(index)).unwrap();
-            dump_raw(&slide, name, z, 0);
-        }
-    }
-}
-
-#[test]
-#[ignore = "needs EOV_LIF_SAMPLES with a big.lif; prints timings"]
-fn real_sample_big_timings() {
-    let Some(path) = sample("big.lif") else {
-        return;
-    };
-    let timed = |what: &str, run: &mut dyn FnMut()| {
-        let started = std::time::Instant::now();
-        run();
-        eprintln!("{what}: {:?}", started.elapsed());
-    };
-    let mut wsi = None;
-    timed("open (with channel statistics)", &mut || {
-        wsi = Some(WsiFile::open(&path).unwrap());
-    });
-    let wsi = wsi.unwrap();
-    eprintln!(
-        "levels {:?}",
-        wsi.properties()
-            .levels
-            .iter()
-            .map(|l| (l.width, l.height))
-            .collect::<Vec<_>>()
-    );
-    let read = |level: u32, x: i64, y: i64, w: u32, h: u32| {
-        let pixels = wsi.read_region(x, y, level, w, h).unwrap();
-        assert_eq!(pixels.len(), w as usize * h as usize * 4);
-    };
-    let coarse = wsi.real_level_count() - 1;
-    let info = wsi.level(coarse).unwrap().clone();
-    timed(
-        "coarsest level, composite (cached from statistics)",
-        &mut || read(coarse, 0, 0, info.width as u32, info.height as u32),
-    );
-    wsi.set_time_point(0).unwrap();
-    timed("level 3, 1024 x 768 region", &mut || {
-        read(3, 1000, 1000, 1024, 768)
-    });
-    timed("level 1, 1024 x 768 region", &mut || {
-        read(1, 3000, 3000, 1024, 768)
-    });
-    timed("level 0, 1024 x 768 region", &mut || {
-        read(0, 5000, 5000, 1024, 768)
-    });
-    timed("level 0, 1024 x 768 region again (cached)", &mut || {
-        read(0, 5000, 5000, 1024, 768)
-    });
-    timed("overview thumbnail", &mut || {
-        let _ = wsi.thumbnail(512).unwrap();
-    });
 }

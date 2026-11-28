@@ -1,10 +1,20 @@
-//! Reads the samples of a LIF image in tiles of eov's own and computes
-//! the coarser levels LIF does not store.
+//! Reads the samples of a LIF image in tiles of eov's own and computes the
+//! coarser levels LIF does not store.
 //!
 //! LIF images are raw samples, so a tile is read row by row with
 //! positional reads, straight from the memory block: never the whole image.
 //! Every level is cut into [`TILE`] × [`TILE`] tiles, which go to eov's
-//! cache of decoded tiles ([`TileCache`]).
+//! cache of decoded tiles ([`TileCache`]); a tile that no field of a mosaic
+//! covers is remembered as empty.
+//!
+//! # Reads
+//!
+//! The pieces of rows a tile needs are gathered and read together when
+//! little lies between them ([`GAP_BYTES`]): a positional read costs about
+//! as much as reading that many bytes, on disks and network shares. Batches
+//! are bounded in memory ([`MAX_READ_BYTES`], [`MAX_PARTS`]). The rows of
+//! large tiles are computed by several threads, which also keeps several
+//! reads in flight.
 //!
 //! # Coarser levels
 //!
@@ -12,13 +22,13 @@
 //! computed from the full-resolution samples, not from the level below: a
 //! pixel of level `k` is the mean of a `2^k` × `2^k` block of the canvas,
 //! taken over every column of [`SAMPLED_ROWS`] evenly spaced rows of the
-//! block (all its rows when it has no more). The rows of a block are
-//! contiguous in the file, so a row costs the same to read whatever is
-//! used of it; skipping rows is what saves reading. A tile of level `k`
-//! therefore reads about `SAMPLED_ROWS / 2^k` of the samples under it:
-//! levels 1 and 2 are exact box filters, and the overview of a large tile
-//! scan reads a few percent of the image instead of all of it, every time
-//! the focal plane or time point changes. The vertical sampling can alias
+//! block (all its rows when it has no more). A tile of level `k` therefore
+//! reads about `SAMPLED_ROWS / 2^k` of the samples under it: levels 1 and 2
+//! are exact box filters, and the overview of a large tile scan reads a few
+//! percent of the image instead of all of it, every time the focal plane
+//! or time point changes. (Filtering the level below instead would read
+//! every sample once per plane: 5 GB for a 50,000 × 50,000 16-bit channel,
+//! where the overview here reads 1/64 of it.) The sampled rows can alias
 //! fine horizontal structure at strong downsampling; noise is still
 //! averaged over `SAMPLED_ROWS · 2^k` samples.
 //!
@@ -263,6 +273,55 @@ fn accumulate<T: Sample>(
     }
 }
 
+/// A tile being computed: the canvas rectangle under it, and what is read
+/// for it.
+struct Job<'a> {
+    plane: Plane,
+    groups: &'a [ReadGroup],
+    /// The fields that overlap the tile, in the order of the file.
+    fields: &'a [usize],
+    /// Levels of downsampling: each output pixel covers `2^shift` canvas
+    /// columns and rows.
+    shift: u32,
+    /// RGBA output of red, green and blue (one of three channels, and
+    /// opacity); one channel otherwise.
+    rgb: bool,
+    /// The canvas rectangle under the tile (within the canvas).
+    x0: u64,
+    x1: u64,
+    y0: u64,
+    y1: u64,
+    /// Output pixels per row, and rows.
+    width: usize,
+    rows: usize,
+}
+
+impl Job<'_> {
+    fn channels(&self) -> usize {
+        if self.rgb { 3 } else { 1 }
+    }
+
+    fn pixel_bytes<T: Sample>(&self) -> usize {
+        if self.rgb { 4 } else { T::BYTES }
+    }
+
+    /// The canvas rows that output row `row` averages: those of its block,
+    /// or [`SAMPLED_ROWS`] evenly spaced ones.
+    fn sampled_rows(&self, row: usize) -> impl Iterator<Item = u64> {
+        let block = 1u64 << self.shift;
+        let top = self.y0 + row as u64 * block;
+        let height = (top + block).min(self.y1) - top;
+        let wanted = height.min(SAMPLED_ROWS);
+        (0..wanted).map(move |s| {
+            if height <= SAMPLED_ROWS {
+                top + s
+            } else {
+                top + (2 * s + 1) * height / (2 * SAMPLED_ROWS)
+            }
+        })
+    }
+}
+
 /// The LIF image a slide shows.
 pub(super) struct LifReader {
     file: PositionalFile,
@@ -388,6 +447,19 @@ impl LifReader {
     fn runs(&self, fields: &[usize], y: u64, x0: u64, x1: u64, runs: &mut Vec<Run>) {
         runs.clear();
         let (fw, fh) = (self.layout.field_width, self.layout.field_height);
+        if let [only] = fields {
+            // No tile to cover another.
+            let p = &self.layout.placements[*only];
+            let (start, end) = (p.x.max(x0), (p.x + fw).min(x1));
+            if y >= p.y && y < p.y + fh && start < end {
+                runs.push(Run {
+                    x: start,
+                    len: end - start,
+                    placement: *only,
+                });
+            }
+            return;
+        }
         // The columns the fields seen so far cover: start → end, disjoint.
         let mut covered: BTreeMap<u64, u64> = BTreeMap::new();
         for &index in fields.iter().rev() {
@@ -441,25 +513,20 @@ impl LifReader {
         }
     }
 
-    /// Adds the parts of canvas row `y` (for output row `row`) between `x0`
-    /// and `x1` that `group` needs.
-    #[allow(clippy::too_many_arguments)]
+    /// Adds the parts of canvas row `y` (for output row `row`) that `group`
+    /// needs of a job's columns.
     fn push_parts(
         &self,
-        plane: Plane,
+        job: &Job<'_>,
         group: &ReadGroup,
-        fields: &[usize],
-        row: usize,
-        y: u64,
-        x0: u64,
-        x1: u64,
+        (row, y): (usize, u64),
         runs: &mut Vec<Run>,
         parts: &mut Vec<Part>,
     ) {
         let layout = &self.layout;
         let x_inc = layout.x_inc;
         let per_part = (PART_BYTES.saturating_sub(group.tail) / x_inc).max(1);
-        self.runs(fields, y, x0, x1, runs);
+        self.runs(job.fields, y, job.x0, job.x1, runs);
         for &run in runs.iter() {
             let placement: &Placement = &layout.placements[run.placement];
             let field_y = y - placement.y;
@@ -468,8 +535,14 @@ impl LifReader {
                 let count = (run.len - done).min(per_part);
                 let field_x = run.x + done - placement.x;
                 parts.push(Part {
-                    offset: layout
-                        .offset(group.base, plane.z, plane.t, placement, field_x, field_y),
+                    offset: layout.offset(
+                        group.base,
+                        job.plane.z,
+                        job.plane.t,
+                        placement,
+                        field_x,
+                        field_y,
+                    ),
                     len: ((count - 1) * x_inc + group.tail) as usize,
                     first: run.x + done,
                     pixels: count as usize,
@@ -481,24 +554,21 @@ impl LifReader {
     }
 
     /// Reads the samples `group` needs of `rows` ((output row, canvas
-    /// row)) between `x0` and `x1`, in batches of [`MAX_PARTS`] parts, and
-    /// calls `visit` for each part.
-    #[allow(clippy::too_many_arguments)]
+    /// row)), in batches of about [`MAX_PARTS`] parts, and calls `visit`
+    /// for each part with its bytes: pixel `i` of a part starts at
+    /// `i · x_inc`.
     fn read_rows(
         &self,
-        plane: Plane,
+        job: &Job<'_>,
         group: &ReadGroup,
-        fields: &[usize],
         rows: impl Iterator<Item = (usize, u64)>,
-        x0: u64,
-        x1: u64,
         mut visit: impl FnMut(&Part, &[u8]),
     ) -> Result<()> {
         let mut runs = Vec::new();
         let mut parts = Vec::new();
         let mut buffer = Vec::new();
-        for (row, y) in rows {
-            self.push_parts(plane, group, fields, row, y, x0, x1, &mut runs, &mut parts);
+        for row in rows {
+            self.push_parts(job, group, row, &mut runs, &mut parts);
             if parts.len() >= MAX_PARTS {
                 self.read_parts(&mut parts, &mut buffer, &mut visit)?;
                 parts.clear();
@@ -507,9 +577,8 @@ impl LifReader {
         self.read_parts(&mut parts, &mut buffer, &mut visit)
     }
 
-    /// Reads `parts`, neighbouring ones together, and calls
-    /// `visit(part, its bytes)` for each: pixel `i` of a part starts at
-    /// `i · x_inc`.
+    /// Reads `parts`, neighbouring ones together, and calls `visit` with
+    /// each one's bytes.
     fn read_parts(
         &self,
         parts: &mut [Part],
@@ -524,8 +593,7 @@ impl LifReader {
             let mut next = at + 1;
             while next < parts.len() {
                 let part = &parts[next];
-                let part_end = part.offset + part.len as u64;
-                let joined = end.max(part_end);
+                let joined = end.max(part.offset + part.len as u64);
                 if part.offset.saturating_sub(end) > GAP_BYTES || joined - start > MAX_READ_BYTES {
                     break;
                 }
@@ -538,17 +606,13 @@ impl LifReader {
                 .try_reserve(len)
                 .map_err(|_| Error::OutOfMemory(len))?;
             buffer.resize(len, 0);
-            self.file
-                .read_exact_at(buffer, self.data + start)
-                .map_err(|error| {
-                    Error::Io(std::io::Error::new(
-                        error.kind(),
-                        format!(
-                            "reading LIF samples at offset {}: {error}",
-                            self.data + start
-                        ),
-                    ))
-                })?;
+            let position = self.data + start;
+            self.file.read_exact_at(buffer, position).map_err(|error| {
+                Error::Io(std::io::Error::new(
+                    error.kind(),
+                    format!("reading LIF samples at offset {position}: {error}"),
+                ))
+            })?;
             for part in &parts[at..next] {
                 let from = (part.offset - start) as usize;
                 visit(part, &buffer[from..from + part.len]);
@@ -566,136 +630,104 @@ impl LifReader {
         column: u64,
         row: u64,
     ) -> Result<DecodedChunk> {
-        match self.layout.sample_type {
-            SampleType::U8 => self.compute::<u8>(level, plane, target, column, row),
-            SampleType::U16 => self.compute::<u16>(level, plane, target, column, row),
-            SampleType::U32 => self.compute::<u32>(level, plane, target, column, row),
-            SampleType::F32 => self.compute::<f32>(level, plane, target, column, row),
-            SampleType::F64 => self.compute::<f64>(level, plane, target, column, row),
-            other => Err(Error::Unsupported(format!("LIF samples of type {other:?}"))),
-        }
-    }
-
-    fn compute<T: Sample>(
-        &self,
-        level: usize,
-        plane: Plane,
-        target: Target,
-        column: u64,
-        row: u64,
-    ) -> Result<DecodedChunk> {
         let (level_width, level_height) = self.levels[level];
         let tile = u64::from(TILE);
         let (out_x, out_y) = (column * tile, row * tile);
-        let tw = (level_width - out_x).min(tile);
-        let th = (level_height - out_y).min(tile);
+        let width = (level_width - out_x).min(tile);
+        let height = (level_height - out_y).min(tile);
         let shift = level as u32;
         let scale = 1u64 << shift;
-        // The canvas rectangle under the tile.
-        let (canvas_w, canvas_h) = (self.layout.width, self.layout.height);
-        let x0 = out_x.saturating_mul(scale);
-        let x1 = (out_x + tw).saturating_mul(scale).min(canvas_w);
-        let y0 = out_y.saturating_mul(scale);
-        let y1 = (out_y + th).saturating_mul(scale).min(canvas_h);
+        let (canvas_width, canvas_height) = (self.layout.width, self.layout.height);
+        let x0 = out_x * scale;
+        let x1 = ((out_x + width) * scale).min(canvas_width);
+        let y0 = out_y * scale;
+        let y1 = ((out_y + height) * scale).min(canvas_height);
         let rgb = matches!(target, Target::Rgb(_));
-        let channels = if rgb { 3 } else { 1 };
-        let samples = if rgb { 4u16 } else { 1u16 };
-        let sample_type = if rgb {
-            SampleType::U8
+        let (samples, sample_type) = if rgb {
+            (4u16, SampleType::U8)
         } else {
-            self.layout.sample_type
+            (1, self.layout.sample_type)
         };
         let fields = self.fields_in(x0, x1, y0, y1);
         if fields.is_empty() {
             return Ok(DecodedChunk::missing(
-                tw as u32,
-                th as u32,
+                width as u32,
+                height as u32,
                 samples,
                 sample_type,
             ));
         }
         let groups = self.read_groups(target);
-        let pixel_bytes = usize::from(samples) * T::BYTES;
-        let row_bytes = tw as usize * pixel_bytes;
-        let mut data = vec![0u8; row_bytes * th as usize];
-        let rectangle = (x0, x1, y0, y1);
-        let task = |(index, rows): (usize, &mut [u8])| {
-            let first_row = index * TASK_ROWS;
-            self.compute_rows::<T>(
-                level,
-                plane,
-                &groups,
-                &fields,
-                rgb,
-                channels,
-                rectangle,
-                first_row,
-                tw as usize,
-                rows,
-            )
+        let job = Job {
+            plane,
+            groups: &groups,
+            fields: &fields,
+            shift,
+            rgb,
+            x0,
+            x1,
+            y0,
+            y1,
+            width: width as usize,
+            rows: height as usize,
         };
-        if th as usize > TASK_ROWS {
-            data.par_chunks_mut(row_bytes * TASK_ROWS)
-                .enumerate()
-                .try_for_each(task)?;
-        } else {
-            task((0, &mut data))?;
-        }
+        let data = match self.layout.sample_type {
+            SampleType::U8 => self.compute::<u8>(&job)?,
+            SampleType::U16 => self.compute::<u16>(&job)?,
+            SampleType::U32 => self.compute::<u32>(&job)?,
+            SampleType::F32 => self.compute::<f32>(&job)?,
+            SampleType::F64 => self.compute::<f64>(&job)?,
+            other => {
+                return Err(Error::Unsupported(format!("LIF samples of type {other:?}")));
+            }
+        };
         Ok(decoded_tile(
-            tw as u32,
-            th as u32,
+            width as u32,
+            height as u32,
             samples,
             sample_type,
             data,
         ))
     }
 
+    /// The pixels of a tile, its rows computed by several threads when
+    /// there are many.
+    fn compute<T: Sample>(&self, job: &Job<'_>) -> Result<Vec<u8>> {
+        let row_bytes = job.width * job.pixel_bytes::<T>();
+        let len = row_bytes * job.rows;
+        let mut data = Vec::new();
+        data.try_reserve(len).map_err(|_| Error::OutOfMemory(len))?;
+        data.resize(len, 0);
+        let task = |(index, rows): (usize, &mut [u8])| {
+            self.compute_rows::<T>(job, index * TASK_ROWS, rows)
+        };
+        if job.rows > TASK_ROWS {
+            data.par_chunks_mut(row_bytes * TASK_ROWS)
+                .enumerate()
+                .try_for_each(task)?;
+        } else {
+            task((0, &mut data))?;
+        }
+        Ok(data)
+    }
+
     /// Computes the output rows from `first_row` of a tile into `out` (the
-    /// rows of the tile that fit in it). `rectangle` is the canvas
-    /// rectangle under the whole tile, `tw` the tile's width in pixels.
-    #[allow(clippy::too_many_arguments)]
+    /// rows that fit in it).
     fn compute_rows<T: Sample>(
         &self,
-        level: usize,
-        plane: Plane,
-        groups: &[ReadGroup],
-        fields: &[usize],
-        rgb: bool,
-        channels: usize,
-        rectangle: (u64, u64, u64, u64),
+        job: &Job<'_>,
         first_row: usize,
-        tw: usize,
         out: &mut [u8],
     ) -> Result<()> {
-        let (x0, x1, y0, y1) = rectangle;
-        let shift = level as u32;
-        let pixel_bytes = if rgb { 4 } else { T::BYTES };
-        let row_bytes = tw * pixel_bytes;
+        let pixel_bytes = job.pixel_bytes::<T>();
+        let row_bytes = job.width * pixel_bytes;
         let rows = out.len() / row_bytes;
         let x_inc = self.layout.x_inc as usize;
-        // The canvas rows an output row (of the task) is made of.
-        let sampled = |row: usize| {
-            let block_top = y0 + ((first_row + row) as u64) * (1 << shift);
-            let block_bottom = (block_top + (1 << shift)).min(y1);
-            let block_rows = block_bottom - block_top;
-            (block_top, block_rows)
-        };
-        let canvas_rows = move |row: usize| {
-            let (top, block_rows) = sampled(row);
-            let wanted = block_rows.min(SAMPLED_ROWS);
-            (0..wanted).map(move |s| {
-                if block_rows <= SAMPLED_ROWS {
-                    top + s
-                } else {
-                    top + (2 * s + 1) * block_rows / (2 * SAMPLED_ROWS)
-                }
-            })
-        };
-        if level == 0 {
-            for group in groups {
-                let rows_of = (0..rows).map(|row| (row, y0 + (first_row + row) as u64));
-                self.read_rows(plane, group, fields, rows_of, x0, x1, |part, bytes| {
-                    let at = part.row * row_bytes + (part.first - x0) as usize * pixel_bytes;
+        if job.shift == 0 {
+            for group in job.groups {
+                let canvas_rows = (0..rows).map(|row| (row, job.y0 + (first_row + row) as u64));
+                self.read_rows(job, group, canvas_rows, |part, bytes| {
+                    let at = part.row * row_bytes + (part.first - job.x0) as usize * pixel_bytes;
                     for &(slot, delta) in &group.members {
                         T::copy_le(
                             &bytes[delta as usize..],
@@ -705,7 +737,7 @@ impl LifReader {
                             pixel_bytes,
                         );
                     }
-                    if rgb {
+                    if job.rgb {
                         let filled = &mut out[at..at + part.pixels * pixel_bytes];
                         for pixel in filled.as_chunks_mut::<4>().0 {
                             pixel[3] = 255;
@@ -715,46 +747,48 @@ impl LifReader {
             }
             return Ok(());
         }
-        let mut sums = vec![0f64; rows * tw * channels];
-        let mut counts = vec![0u32; rows * tw * channels];
-        for group in groups {
-            let rows_of = (0..rows).flat_map(|row| canvas_rows(row).map(move |y| (row, y)));
-            self.read_rows(plane, group, fields, rows_of, x0, x1, |part, bytes| {
-                let begin = part.row * tw * channels;
+        let channels = job.channels();
+        let per_row = job.width * channels;
+        let mut sums = vec![0f64; rows * per_row];
+        let mut counts = vec![0u32; rows * per_row];
+        for group in job.groups {
+            let canvas_rows =
+                (0..rows).flat_map(|row| job.sampled_rows(first_row + row).map(move |y| (row, y)));
+            self.read_rows(job, group, canvas_rows, |part, bytes| {
+                let of_row = part.row * per_row..(part.row + 1) * per_row;
                 for &(slot, delta) in &group.members {
                     accumulate::<T>(
                         &bytes[delta as usize..],
                         x_inc,
                         part.pixels,
-                        part.first - x0,
-                        shift,
+                        part.first - job.x0,
+                        job.shift,
                         (channels, slot),
-                        &mut sums[begin..begin + tw * channels],
-                        &mut counts[begin..begin + tw * channels],
+                        &mut sums[of_row.clone()],
+                        &mut counts[of_row.clone()],
                     );
                 }
             })?;
         }
         for (row, pixels) in out.chunks_exact_mut(row_bytes).enumerate() {
-            let (_, block_rows) = sampled(row);
-            let taken = block_rows.min(SAMPLED_ROWS);
-            for column in 0..tw {
+            let sampled = job.sampled_rows(first_row + row).count() as u64;
+            for column in 0..job.width {
                 let at = column * pixel_bytes;
+                let first = (row * job.width + column) * channels;
                 for slot in 0..channels {
-                    let index = (row * tw + column) * channels + slot;
-                    let count = counts[index];
+                    let count = counts[first + slot];
                     if count > 0 {
-                        let mean = sums[index] / f64::from(count);
+                        let mean = sums[first + slot] / f64::from(count);
                         T::from_mean(mean).write_ne(&mut pixels[at + slot * T::BYTES..]);
                     }
                 }
-                if rgb {
-                    // Coverage: the share of the block's sampled pixels
-                    // that a field shows.
-                    let left = x0 + ((column as u64) << shift);
-                    let right = (left + (1 << shift)).min(x1);
-                    let possible = (right - left) * taken;
-                    let covered = u64::from(counts[(row * tw + column) * channels]);
+                if job.rgb {
+                    // Opacity: the share of the pixel's sampled rows and
+                    // columns that a field covers.
+                    let left = job.x0 + ((column as u64) << job.shift);
+                    let right = (left + (1 << job.shift)).min(job.x1);
+                    let possible = (right - left) * sampled;
+                    let covered = u64::from(counts[first]);
                     if let Some(share) = (covered * 255 + possible / 2).checked_div(possible) {
                         pixels[at + 3] = share.min(255) as u8;
                     }
