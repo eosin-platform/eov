@@ -10,6 +10,9 @@
 //! last frame of each position). Those series are [`Claim::Own`]ed when
 //! they have several focal planes; other whole-slide images go to
 //! OpenSlide first and here only if it fails (a [`Claim::Fallback`]).
+//! Frames of different places at different Z offsets are not several
+//! focal planes (they may follow the focus found at each place); frames of
+//! one place at different Z offsets are.
 //! Other DICOM files (annotations, reports, segmentations) are not
 //! claimed.
 //!

@@ -115,11 +115,11 @@ pub(crate) const MAX_ELEMENTS: usize = 1 << 20;
 
 /// Largest value read into memory; larger values (none that eov needs)
 /// are skipped.
-pub(crate) const MAX_VALUE_BYTES: u64 = 32 << 20;
+pub(crate) const MAX_VALUE_BYTES: u64 = 16 << 20;
 
 /// Most bytes of values kept from one file (per-frame items are not kept
 /// and not counted); further values are skipped.
-pub(crate) const MAX_KEPT_BYTES: u64 = 128 << 20;
+pub(crate) const MAX_KEPT_BYTES: u64 = 64 << 20;
 
 /// Most frames one file may have.
 pub(crate) const MAX_FRAMES: u64 = 1 << 22;
@@ -401,6 +401,8 @@ pub(crate) struct ParsedFile {
     /// Whether the whole header was read (parsing stops early on request:
     /// another series, or the per-frame callback).
     pub complete: bool,
+    /// Bytes of values kept (see [`MAX_KEPT_BYTES`]).
+    pub kept_bytes: u64,
 }
 
 impl ParsedFile {
@@ -961,6 +963,7 @@ pub(crate) fn parse(
         pixel_data: None,
         extended_offsets: None,
         complete: true,
+        kept_bytes: 0,
     };
     loop {
         if parser.cur.at_end() {
@@ -1054,5 +1057,6 @@ pub(crate) fn parse(
             }
         }
     }
+    parsed.kept_bytes = parser.kept_bytes;
     Ok(parsed)
 }

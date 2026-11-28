@@ -722,6 +722,44 @@ fn matches_openslide_on_a_sample() {
     }
     assert!(worst_mean < 2.0, "mean difference {worst_mean}");
 
+    // Many threads at once get what one thread gets.
+    let regions: Vec<Region> = (0..24)
+        .map(|i| Region {
+            x: (i % 8) * 4000 + 100,
+            y: (i / 8) * 6000 + 300,
+            level: (i % 3) as u32,
+            width: 700,
+            height: 500,
+        })
+        .collect();
+    let expected: Vec<Vec<u8>> = regions
+        .iter()
+        .map(|region| {
+            let mut out = vec![0u8; 700 * 500 * 4];
+            source
+                .read_region_into(*region, AlphaMode::Composited, &mut out)
+                .unwrap();
+            out
+        })
+        .collect();
+    let again = open(&path).unwrap();
+    std::thread::scope(|scope| {
+        for offset in 0..8usize {
+            let (regions, expected, again) = (&regions, &expected, &again);
+            scope.spawn(move || {
+                for i in 0..regions.len() {
+                    let i = (i * 5 + offset) % regions.len();
+                    let mut out = vec![0u8; 700 * 500 * 4];
+                    again
+                        .source
+                        .read_region_into(regions[i], AlphaMode::Composited, &mut out)
+                        .unwrap();
+                    assert_eq!(out, expected[i], "region {i}");
+                }
+            });
+        }
+    });
+
     // Render an overview with both readers.
     let last = ours_levels
         .iter()
@@ -1024,7 +1062,8 @@ fn unaligned_sparse_frames_land_where_the_file_says() {
         (300, 250, 0.0, [10, 200, 10]),
         (700, 100, 0.0, [10, 10, 200]),
         (5000, 5000, 0.0, [1, 1, 1]),
-        (100, 100, 1.0, [90, 90, 90]),
+        // The second focal plane of the second frame's place only.
+        (300, 250, 1.0, [90, 90, 90]),
     ];
     let mut pixels = Vec::new();
     for (column, row, z, rgb) in layout {
@@ -1063,8 +1102,9 @@ fn unaligned_sparse_frames_land_where_the_file_says() {
         }
     }
     wsi.set_focal_plane(1).unwrap();
-    assert_eq!(pixel(&wsi, 0, 150, 150), [90, 90, 90, 255]);
+    assert_eq!(pixel(&wsi, 0, 400, 300), [90, 90, 90, 255]);
     assert_eq!(pixel(&wsi, 0, 99, 150), [0, 0, 0, 0]);
+    assert_eq!(pixel(&wsi, 0, 100, 100), [0, 0, 0, 0]);
     // A region read over several frames and gaps is right too.
     let whole = wsi
         .read_region_with(0, 0, 0, 800, 600, AlphaMode::Straight)
@@ -1073,7 +1113,7 @@ fn unaligned_sparse_frames_land_where_the_file_says() {
         let i = (y * 800 + x) * 4;
         [whole[i], whole[i + 1], whole[i + 2], whole[i + 3]]
     };
-    assert_eq!(at(150, 150), [90, 90, 90, 255]);
+    assert_eq!(at(400, 300), [90, 90, 90, 255]);
     assert_eq!(at(0, 0), [0, 0, 0, 0]);
 }
 
@@ -2324,4 +2364,112 @@ fn sequences_are_read_in_every_encoding() {
         Some("nested")
     );
     assert_eq!(parsed.pixel_data, None);
+}
+
+/// A sparse image of `columns` × `rows` tiles of 32 pixels whose frame for
+/// tile (c, r), plane k lies at the Z offset `z(c, r, k)`, of the colour of
+/// the plane; `planes` planes.
+fn sparse_grid(columns: u32, rows: u32, planes: u32, z: impl Fn(u32, u32, u32) -> f64) -> Instance {
+    let tile = (32, 32);
+    let mut image = Instance::volume(1, (columns * 32, rows * 32), tile);
+    image.full = false;
+    image.planes = planes;
+    image.optical_paths = vec!["1"];
+    let mut pixels = Vec::new();
+    for k in 0..planes {
+        for r in 0..rows {
+            for c in 0..columns {
+                pixels.extend_from_slice(&tile_rgb(
+                    tile,
+                    [60 * k as u8 + 10, c as u8 * 10, r as u8 * 10],
+                ));
+                image.per_frame.push(Frame {
+                    column: i64::from(c) * 32,
+                    row: i64::from(r) * 32,
+                    z: Some(z(c, r, k)),
+                    path: None,
+                });
+            }
+        }
+    }
+    image.frames = columns * rows * planes;
+    image.pixels = Pixels::Native(pixels);
+    image
+}
+
+#[test]
+fn a_focus_map_is_one_focal_plane() {
+    // Each tile at its own height, each place scanned once.
+    let dir = tempfile::tempdir().unwrap();
+    let image = sparse_grid(6, 4, 1, |c, r, _| f64::from(c * 7 + r * 3) * 0.37);
+    let path = image.write(dir.path());
+    assert_eq!(claim(&path), Claim::Fallback);
+    let opened = open(&path).unwrap();
+    assert_eq!(opened.source.focal_planes(), 1);
+    let mut out = vec![0u8; 6 * 32 * 4 * 32 * 4];
+    opened
+        .source
+        .read_region_into(
+            Region {
+                x: 0,
+                y: 0,
+                level: 0,
+                width: 192,
+                height: 128,
+            },
+            AlphaMode::Straight,
+            &mut out,
+        )
+        .unwrap();
+    for r in 0..4usize {
+        for c in 0..6usize {
+            let at = ((r * 32 + 16) * 192 + c * 32 + 16) * 4;
+            assert_eq!(
+                &out[at..at + 4],
+                &[10, c as u8 * 10, r as u8 * 10, 255],
+                "tile ({c}, {r})"
+            );
+        }
+    }
+    assert_eq!(opened.property_map.get("dicom.focal-planes"), None);
+}
+
+#[test]
+fn stacks_scanned_over_a_focus_map_are_numbered_planes() {
+    // Three planes 1.5 µm apart around heights of their own at each tile:
+    // the Z offsets do not line up, the order at each place does.
+    let dir = tempfile::tempdir().unwrap();
+    let image = sparse_grid(8, 2, 3, |c, r, k| {
+        f64::from(c * 13 + r * 4) * 0.9 + f64::from(k) * 1.5
+    });
+    let path = image.write(dir.path());
+    assert_eq!(claim(&path), Claim::Own);
+    let wsi = WsiFile::open(&path).unwrap();
+    assert_eq!((wsi.focal_planes(), wsi.focal_plane()), (3, 1));
+    for k in 0..3u32 {
+        wsi.set_focal_plane(k).unwrap();
+        assert_eq!(
+            wsi.property(&format!("dicom.focal-plane[{k}].z-offset-um")),
+            None
+        );
+        for (c, r) in [(0u32, 0u32), (7, 1), (3, 0), (5, 1)] {
+            assert_eq!(
+                pixel(&wsi, 0, i64::from(c) * 32 + 20, i64::from(r) * 32 + 20),
+                [60 * k as u8 + 10, c as u8 * 10, r as u8 * 10, 255],
+                "plane {k} tile ({c}, {r})"
+            );
+        }
+    }
+    // One that lines up is planes with their Z offsets.
+    let dir = tempfile::tempdir().unwrap();
+    let image = sparse_grid(8, 2, 3, |_, _, k| f64::from(k) * 1.5 - 1.5);
+    let path = image.write(dir.path());
+    let wsi = WsiFile::open(&path).unwrap();
+    assert_eq!((wsi.focal_planes(), wsi.focal_plane()), (3, 1));
+    assert_eq!(
+        wsi.property("dicom.focal-plane[0].z-offset-um"),
+        Some("-1.5")
+    );
+    wsi.set_focal_plane(2).unwrap();
+    assert_eq!(pixel(&wsi, 0, 7 * 32 + 5, 20), [130, 70, 0, 255]);
 }

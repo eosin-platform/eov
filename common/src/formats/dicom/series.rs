@@ -22,7 +22,11 @@
 //!   shared functional groups (or 0) plus Spacing Between Slices per plane;
 //! - other images (`TILED_SPARSE` or no type) give positions, Z offsets
 //!   and optical paths per frame; without them they are taken as
-//!   `TILED_FULL`.
+//!   `TILED_FULL`. Their focal planes are the Z offsets of frames at one
+//!   place: a frame of every plane lies at each place of a stack. Frames at
+//!   different places may lie at different heights (the focus a scanner
+//!   found for each) and still be one plane, and a stack over such a focus
+//!   map has its planes numbered from the lowest at each place.
 //!
 //! Only the first optical path of the series (of the Optical Path Sequence
 //! of its level-0 image) is shown.
@@ -51,6 +55,10 @@ const MAX_INSTANCES: usize = 4_096;
 /// Header bytes of one file read to see whether a series has several focal
 /// planes.
 const CLAIM_HEADER_BYTES: u64 = 256 << 20;
+
+/// Most memory the headers and frame positions of a series may take. The
+/// opened file is always read.
+const MAX_SERIES_BYTES: u64 = 512 << 20;
 
 /// Largest frame in pixels.
 const MAX_FRAME_PIXELS: u64 = 1 << 26;
@@ -185,6 +193,17 @@ impl Instance {
             path_names,
             frame_spacing,
         }))
+    }
+
+    /// Roughly the memory its header and frame places take.
+    fn kept_bytes(&self) -> u64 {
+        self.parsed.kept_bytes
+            + (self.places.len() * std::mem::size_of::<FramePlace>()) as u64
+            + self
+                .path_names
+                .iter()
+                .map(|name| name.len() as u64 + 24)
+                .sum::<u64>()
     }
 
     pub(crate) fn data(&self) -> &DataSet {
@@ -380,6 +399,58 @@ fn neighbours(path: &Path) -> Vec<PathBuf> {
     files
 }
 
+/// Most places of an image followed when looking for a stack.
+const MAX_TRACKED_PLACES: usize = 1 << 20;
+
+/// Follows the Z offsets of an image's frames, to see whether it is a stack
+/// (frames of one place and optical path at different Z offsets).
+///
+/// Frames of different places may lie at different Z offsets, the focus the
+/// scanner found for each, and still be one focal plane: those Z offsets
+/// say nothing about planes.
+#[derive(Default)]
+struct ZOffsets {
+    /// The first Z offset, and whether frames have others.
+    first: Option<i32>,
+    varied: bool,
+    /// The Z offset of each place and optical path.
+    places: HashMap<(u16, i32, i32), i32>,
+}
+
+impl ZOffsets {
+    /// Takes the frame at `place` in: whether another frame of its place and
+    /// optical path lies at a different Z offset.
+    fn add(&mut self, place: FramePlace) -> bool {
+        let z = place.z;
+        if z == UNKNOWN {
+            return false;
+        }
+        match self.first {
+            None => self.first = Some(z),
+            Some(first) if first == z => {}
+            Some(_) => self.varied = true,
+        }
+        // Frames without a position cannot overlap.
+        if place.x == UNKNOWN || place.y == UNKNOWN {
+            return false;
+        }
+        match self.places.get(&(place.path, place.x, place.y)) {
+            Some(known) => *known != z,
+            None => {
+                if self.places.len() < MAX_TRACKED_PLACES {
+                    self.places.insert((place.path, place.x, place.y), z);
+                }
+                false
+            }
+        }
+    }
+
+    /// The Z offset all frames have, when they have one.
+    fn single(&self) -> Option<i32> {
+        self.first.filter(|_| !self.varied)
+    }
+}
+
 /// What a series' files say about its focal planes, from their headers.
 struct Preview {
     series: String,
@@ -388,26 +459,11 @@ struct Preview {
     image: String,
     sop: String,
     planes: u64,
-    /// The Z offsets (nm) of its frames: none given, one, or several.
-    z: ZOffsets,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ZOffsets {
-    None,
-    One(i32),
-    Several,
-}
-
-impl ZOffsets {
-    fn with(self, z: i32) -> Self {
-        match self {
-            _ if z == UNKNOWN => self,
-            Self::None => Self::One(z),
-            Self::One(known) if known == z => self,
-            _ => Self::Several,
-        }
-    }
+    /// Whether its frames are a stack: frames of one place and optical
+    /// path at different Z offsets.
+    stack: bool,
+    /// The Z offset (nm) all its frames have, if one is known.
+    z: Option<i32>,
 }
 
 impl Preview {
@@ -416,7 +472,9 @@ impl Preview {
     /// `series`.
     fn read(path: &Path, series: Option<&str>) -> Option<Self> {
         let file = PositionalFile::open(path).ok()?;
-        let mut z = ZOffsets::None;
+        let mut offsets = ZOffsets::default();
+        let mut path_names = Vec::new();
+        let mut stack = false;
         let parsed = part10::parse(
             &file,
             &ParseOptions {
@@ -424,8 +482,8 @@ impl Preview {
                 max_header_bytes: Some(CLAIM_HEADER_BYTES),
             },
             &mut |item| {
-                z = z.with(frame_place(item, &mut Vec::new()).z);
-                z != ZOffsets::Several
+                stack = offsets.add(frame_place(item, &mut path_names));
+                !stack
             },
         );
         let parsed = match parsed {
@@ -450,6 +508,11 @@ impl Preview {
         if series.is_some_and(|series| series != uid) {
             return None;
         }
+        // The shared Z offset counts for images whose frames give none.
+        let shared = match instance.shared_z() {
+            UNKNOWN => None,
+            z => Some(z),
+        };
         Some(Self {
             series: uid,
             volume: instance.flavor().as_deref() == Some("VOLUME"),
@@ -457,13 +520,17 @@ impl Preview {
             image: instance.image_key(),
             sop: instance.sop_instance_uid(),
             planes: instance.focal_planes(),
-            z: z.with(instance.shared_z()),
+            stack,
+            z: match offsets.first {
+                Some(_) => offsets.single(),
+                None => shared,
+            },
         })
     }
 
     /// Whether the image has several focal planes of its own.
     fn several_planes(&self) -> bool {
-        self.volume && (self.planes > 1 || self.z == ZOffsets::Several)
+        self.volume && (self.planes > 1 || self.stack)
     }
 }
 
@@ -479,7 +546,7 @@ pub(crate) fn multifocal(path: &Path) -> bool {
     // The Z offsets of the images of each level.
     let mut levels: HashMap<(u64, u64), Vec<(String, i32)>> = HashMap::new();
     let mut add = |preview: &Preview| -> bool {
-        let (Some(size), ZOffsets::One(z)) = (preview.size, preview.z) else {
+        let (Some(size), Some(z)) = (preview.size, preview.z) else {
             return false;
         };
         if !preview.volume {
@@ -528,10 +595,14 @@ pub(crate) fn load(path: &Path) -> Result<Vec<Instance>> {
         .ok_or_else(|| Error::InvalidFormat("the file has no Series Instance UID".into()))?;
     let mut seen: HashSet<String> = HashSet::new();
     seen.insert(first.sop_instance_uid());
+    let mut bytes = first.kept_bytes();
     let mut instances = vec![first];
     for path in neighbours(path) {
-        if instances.len() >= MAX_INSTANCES {
-            warn!("The DICOM series has more than {MAX_INSTANCES} instances; some are left out");
+        if instances.len() >= MAX_INSTANCES || bytes > MAX_SERIES_BYTES {
+            warn!(
+                "The DICOM series has more instances than eov reads at once ({} read)",
+                instances.len()
+            );
             break;
         }
         match Instance::load(&path, Some(&series)) {
@@ -540,6 +611,7 @@ pub(crate) fn load(path: &Path) -> Result<Vec<Instance>> {
                     && instance.series_uid().as_deref() == Some(series.as_str()) =>
             {
                 if seen.insert(instance.sop_instance_uid()) {
+                    bytes = bytes.saturating_add(instance.kept_bytes());
                     instances.push(instance);
                 } else {
                     debug!("{}: a copy of an instance", path.display());
@@ -970,9 +1042,9 @@ fn images<'a>(volumes: &[(usize, &'a Instance, Format)]) -> Vec<Image<'a>> {
         if parts.is_empty() {
             continue;
         }
-        let size = match parts[0].data.matrix() {
-            Some(size) => size,
-            None => continue,
+        let Some(size) = parts[0].data.matrix() else {
+            warn!("{}: no image size", parts[0].data.name());
+            continue;
         };
         out.push(Image {
             size,
@@ -1093,14 +1165,117 @@ fn path_name(instance: &Instance, path: u16) -> Option<String> {
         .flatten()
 }
 
+/// Z offsets this close (nm) are one focal plane: files round them.
+const PLANE_TOLERANCE: i64 = 5;
+
+/// A frame placed at a position, before it is given a focal plane.
+#[derive(Debug, Clone, Copy)]
+struct PlacedFrame {
+    z: i32,
+    entry: SparseEntry,
+}
+
+/// The focal plane of each of `frames`, which belong to one optical path.
+///
+/// A stack has several frames at one place. Where frames of one place lie at
+/// several Z offsets, those Z offsets are the focal planes - unless the
+/// frames' offsets are far more varied than the frames of a place: then each
+/// place has its own heights (a scanner's focus map) and planes are numbered
+/// from the lowest of each place. Without frames of one place, the frames
+/// are one plane whatever their Z offsets.
+fn plane_keys(frames: &[PlacedFrame]) -> Vec<PlaneKey> {
+    // Frames of one place, by rising Z offset.
+    let mut order: Vec<usize> = (0..frames.len()).collect();
+    order.sort_by_key(|&index| {
+        let frame = &frames[index];
+        (frame.entry.x, frame.entry.y, frame.z, index)
+    });
+    let same_place = |a: usize, b: usize| {
+        frames[a].entry.x == frames[b].entry.x && frames[a].entry.y == frames[b].entry.y
+    };
+    // The most Z offsets frames of one place have, and how many frames.
+    let mut most_offsets = 0;
+    let mut start = 0;
+    while start < order.len() {
+        let mut end = start + 1;
+        let mut offsets = 1;
+        while end < order.len() && same_place(order[start], order[end]) {
+            if frames[order[end]].z != frames[order[end - 1]].z {
+                offsets += 1;
+            }
+            end += 1;
+        }
+        most_offsets = most_offsets.max(offsets);
+        start = end;
+    }
+
+    // The Z offsets the frames have, in clusters.
+    let mut offsets: Vec<i32> = frames
+        .iter()
+        .map(|frame| frame.z)
+        .filter(|z| *z != UNKNOWN)
+        .collect();
+    offsets.sort_unstable();
+    offsets.dedup();
+    let mut clusters: Vec<(i32, i32)> = Vec::new(); // (first, last)
+    for z in &offsets {
+        match clusters.last_mut() {
+            Some((_, last)) if i64::from(*z) - i64::from(*last) <= PLANE_TOLERANCE => *last = *z,
+            _ => clusters.push((*z, *z)),
+        }
+    }
+    let cluster_of = |z: i32| {
+        clusters
+            .partition_point(|(first, _)| *first <= z)
+            .checked_sub(1)
+    };
+
+    if most_offsets <= 1 {
+        // No stack: one plane.
+        let uniform = clusters.len() <= 1 && frames.iter().all(|frame| frame.z != UNKNOWN);
+        let key = match clusters.first() {
+            Some((z, _)) if uniform => PlaneKey::At(*z),
+            _ => PlaneKey::Unknown(0),
+        };
+        return vec![key; frames.len()];
+    }
+    if clusters.len() <= 4 * most_offsets {
+        return frames
+            .iter()
+            .map(|frame| match cluster_of(frame.z) {
+                Some(cluster) if frame.z != UNKNOWN => PlaneKey::At(clusters[cluster].0),
+                _ => PlaneKey::Unknown(0),
+            })
+            .collect();
+    }
+    // Heights of their own at every place: planes numbered from the lowest.
+    let mut keys = vec![PlaneKey::Unknown(0); frames.len()];
+    let mut rank = 0u32;
+    for (position, &index) in order.iter().enumerate() {
+        rank = match position.checked_sub(1) {
+            Some(previous) if same_place(order[previous], index) => {
+                // A repeated frame (the same Z offset) is the same plane.
+                if frames[order[previous]].z == frames[index].z {
+                    rank
+                } else {
+                    rank + 1
+                }
+            }
+            _ => 0,
+        };
+        keys[index] = PlaneKey::Unknown(rank);
+    }
+    keys
+}
+
 /// Frames at the positions the per-frame functional groups give.
 fn sparse_placements(image: &Image<'_>) -> Vec<Placement> {
     let tile = image.tile();
     let (width, height) = image.size;
     let columns = width.div_ceil(u64::from(tile.0));
     let stride = columns + 1;
-    let mut order: Vec<(String, PlaneKey)> = Vec::new();
-    let mut groups: HashMap<(String, PlaneKey), Vec<SparseEntry>> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    let mut paths: HashMap<String, Vec<PlacedFrame>> = HashMap::new();
     let mut unplaced = 0usize;
     for part in &image.parts {
         let instance = part.data;
@@ -1132,23 +1307,23 @@ fn sparse_placements(image: &Image<'_>) -> Vec<Placement> {
             let Some(cell) = cell(x, y, tile, stride) else {
                 continue;
             };
-            let plane = if place.z != UNKNOWN {
-                PlaneKey::At(place.z)
-            } else if shared_z != UNKNOWN {
-                PlaneKey::At(shared_z)
-            } else {
-                PlaneKey::Unknown(0)
-            };
             let path = path_name(instance, place.path).unwrap_or_else(|| shared_path.clone());
-            let key = (path, plane);
-            if !groups.contains_key(&key) {
-                order.push(key.clone());
-            }
-            groups.entry(key).or_default().push(SparseEntry {
-                cell,
-                frame: part.first + local,
-                x: place.x,
-                y: place.y,
+            let frames = paths.entry(path.clone()).or_insert_with(|| {
+                order.push(path);
+                Vec::new()
+            });
+            frames.push(PlacedFrame {
+                z: if place.z != UNKNOWN {
+                    place.z
+                } else {
+                    shared_z
+                },
+                entry: SparseEntry {
+                    cell,
+                    frame: part.first + local,
+                    x: place.x,
+                    y: place.y,
+                },
             });
         }
     }
@@ -1158,21 +1333,27 @@ fn sparse_placements(image: &Image<'_>) -> Vec<Placement> {
             image.lead().name()
         );
     }
-    order
-        .into_iter()
-        .map(|key| {
-            let mut entries = groups.remove(&key).unwrap_or_default();
-            entries.sort_by_key(|entry| entry.cell);
-            Placement {
-                path: key.0,
-                plane: key.1,
+    let mut out = Vec::new();
+    for path in order {
+        let frames = paths.remove(&path).unwrap_or_default();
+        let mut planes: BTreeMap<PlaneKey, Vec<SparseEntry>> = BTreeMap::new();
+        for (frame, key) in frames.iter().zip(plane_keys(&frames)) {
+            planes.entry(key).or_default().push(frame.entry);
+        }
+        for (plane, mut entries) in planes {
+            // Frames of one cell keep the order of the file.
+            entries.sort_by_key(|entry| (entry.cell, entry.frame));
+            out.push(Placement {
+                path: path.clone(),
+                plane,
                 grid: Grid::Sparse {
                     stride,
                     entries: entries.into(),
                 },
-            }
-        })
-        .collect()
+            });
+        }
+    }
+    out
 }
 
 /// The images of a level (by size) with the placements of their frames:
@@ -1517,6 +1698,106 @@ mod tests {
         assert_eq!(nanometres(f64::NAN), None);
         assert_eq!(nanometres(1e12), None);
         assert_eq!(PlaneKey::At(-500).micrometres(), Some(-0.5));
+    }
+
+    /// Frames at (x, y, z nm) in order.
+    fn placed(frames: &[(i32, i32, i32)]) -> Vec<PlacedFrame> {
+        frames
+            .iter()
+            .enumerate()
+            .map(|(index, &(x, y, z))| PlacedFrame {
+                z,
+                entry: SparseEntry {
+                    cell: 0,
+                    frame: index as u64,
+                    x,
+                    y,
+                },
+            })
+            .collect()
+    }
+
+    #[test]
+    fn stacks_are_told_apart_from_heights_of_places() {
+        use PlaneKey::{At, Unknown};
+        // Three planes at four places, written tile by tile, then plane by
+        // plane; one place lacks a plane.
+        let stack = placed(&[
+            (0, 0, 0),
+            (0, 0, 1000),
+            (0, 0, 2000),
+            (256, 0, 0),
+            (256, 0, 1000),
+            (256, 0, 2003), // rounding: the same plane as 2000
+            (0, 256, 0),
+            (0, 256, 2000),
+        ]);
+        assert_eq!(
+            plane_keys(&stack),
+            [
+                At(0),
+                At(1000),
+                At(2000),
+                At(0),
+                At(1000),
+                At(2000),
+                At(0),
+                At(2000)
+            ]
+        );
+        // One frame per place at heights of their own: a focus map, not
+        // planes.
+        let map = placed(&[(0, 0, 120), (256, 0, 480), (0, 256, 2050), (256, 256, 9)]);
+        assert_eq!(plane_keys(&map), [Unknown(0); 4]);
+        // All at one height: that is the plane's offset.
+        let flat = placed(&[(0, 0, 1500), (256, 0, 1500), (0, 256, 1501)]);
+        assert_eq!(plane_keys(&flat), [At(1500); 3]);
+        assert_eq!(
+            plane_keys(&placed(&[(0, 0, UNKNOWN), (256, 0, UNKNOWN)])),
+            [Unknown(0); 2]
+        );
+        // A stack of three at each of forty places whose heights differ:
+        // planes are numbered from the lowest of each place.
+        let mut frames = Vec::new();
+        for place in 0..40 {
+            for k in [2, 0, 1] {
+                frames.push((place * 256, 0, place * 137 + k * 1000));
+            }
+        }
+        let keys = plane_keys(&placed(&frames));
+        for (index, key) in keys.iter().enumerate() {
+            let rank = [2, 0, 1][index % 3];
+            assert_eq!(*key, Unknown(rank), "frame {index}");
+        }
+        // Copies of a frame at a place are not planes.
+        let copies = placed(&[(0, 0, 0), (0, 0, 0), (0, 0, 0)]);
+        assert_eq!(plane_keys(&copies), [At(0); 3]);
+        assert!(plane_keys(&[]).is_empty());
+    }
+
+    #[test]
+    fn stacks_are_found_by_place_when_claiming() {
+        let place = |x, y, z, path| FramePlace { x, y, z, path };
+        // A focus map: places at heights of their own.
+        let mut offsets = ZOffsets::default();
+        for (i, z) in [100, 250, 400].into_iter().enumerate() {
+            assert!(!offsets.add(place(i as i32 * 256, 0, z, 0)));
+        }
+        assert_eq!(offsets.single(), None);
+        // A frame of a place at another Z offset: a stack.
+        assert!(offsets.add(place(0, 0, 999, 0)));
+        // In other optical paths, the place's Z offsets say nothing.
+        let mut offsets = ZOffsets::default();
+        assert!(!offsets.add(place(0, 0, 100, 0)));
+        assert!(!offsets.add(place(0, 0, 900, 1)));
+        assert!(!offsets.add(place(0, 0, UNKNOWN, 0)));
+        assert!(!offsets.add(place(0, 0, 100, 0)));
+        assert_eq!(offsets.single(), None);
+        let mut offsets = ZOffsets::default();
+        assert!(!offsets.add(place(0, 0, UNKNOWN, 0)));
+        assert_eq!(offsets.first, None);
+        assert!(!offsets.add(place(0, 0, 300, 0)));
+        assert_eq!(offsets.single(), Some(300));
     }
 
     #[test]
