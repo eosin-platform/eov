@@ -787,7 +787,18 @@ fn matches_openslide_on_a_sample() {
         height as u32,
         &openslide_pixels,
     );
+    assert_eq!(
+        source.icc_profile().unwrap(),
+        theirs.icc_profile().unwrap(),
+        "the ICC profile"
+    );
     for image in &ours.associated_images {
+        assert_eq!(
+            source.associated_image_icc_profile(&image.name).unwrap(),
+            theirs.associated_image_icc_profile(&image.name).unwrap(),
+            "{}",
+            image.name
+        );
         let picture = source
             .read_associated_image(&image.name, AlphaMode::Composited)
             .unwrap();
@@ -2536,4 +2547,140 @@ fn stacks_eov_cannot_decode_are_left_to_openslide() {
     }
     let error = WsiFile::open(&paths[0]).unwrap_err();
     assert!(error.to_string().contains("JPEG 2000"), "{error}");
+}
+
+/// The whole of level `level` of `wsi` (through `read`), straight alpha.
+fn level_pixels(wsi: &WsiFile, level: u32) -> (u32, u32, Vec<u8>) {
+    let size = &wsi.properties().levels[level as usize];
+    let (width, height) = (size.width as u32, size.height as u32);
+    let pixels = wsi
+        .read_region_with(0, 0, level, width, height, AlphaMode::Straight)
+        .unwrap();
+    (width, height, pixels)
+}
+
+#[test]
+fn sparse_and_concatenated_series_match_openslide() {
+    // Single-plane series that both readers take (OpenSlide first): the
+    // same pixels, missing tiles included.
+    let tile = (256, 256);
+    let size = (700, 520);
+    let gradient = |c: u32, r: u32| {
+        let mut rgb = Vec::with_capacity(256 * 256 * 3);
+        for y in 0..256u32 {
+            for x in 0..256u32 {
+                rgb.extend_from_slice(&[
+                    ((c * 256 + x) / 4) as u8,
+                    ((r * 256 + y) / 3) as u8,
+                    (c * 60 + r * 20 + x / 8) as u8,
+                ]);
+            }
+        }
+        rgb
+    };
+    let mut series: Vec<(&str, Vec<Instance>)> = Vec::new();
+    for (name, jpeg_frames_too) in [("uncompressed sparse", false), ("JPEG sparse", true)] {
+        let mut image = Instance::volume(1, size, tile);
+        image.full = false;
+        image.optical_paths = vec!["1"];
+        let mut pixels = Vec::new();
+        let mut frames = Vec::new();
+        for r in 0..3u32 {
+            for c in 0..3u32 {
+                if (c, r) == (1, 1) {
+                    continue; // a gap
+                }
+                let rgb = gradient(c, r);
+                pixels.extend_from_slice(&rgb);
+                frames.push(jpeg(tile, &rgb));
+                image.per_frame.push(Frame {
+                    column: i64::from(c) * 256,
+                    row: i64::from(r) * 256,
+                    z: Some(0.0),
+                    path: None,
+                });
+            }
+        }
+        image.frames = frames.len() as u32;
+        if jpeg_frames_too {
+            image.syntax = JPEG;
+            image.photometric = "YBR_FULL_422";
+            image.pixels = jpeg_frames(frames);
+        } else {
+            image.pixels = Pixels::Native(pixels);
+        }
+        series.push((name, vec![image]));
+    }
+    // One image in two files (a concatenation), full grid, JPEG.
+    let frames = full_frames(size, tile, 1, 1, |c, r, _, _| jpeg(tile, &gradient(c, r)));
+    let total = frames.len();
+    let mut parts = Vec::new();
+    for (number, range) in [(1u16, 0..4usize), (2, 4..total)] {
+        let mut image = Instance::volume(u32::from(number), size, tile);
+        image.syntax = JPEG;
+        image.photometric = "YBR_FULL_422";
+        image.frames = range.len() as u32;
+        image.concatenation = Some((
+            "1.2.826.0.1.3680043.10.77.31".into(),
+            number,
+            2,
+            range.start as u32,
+        ));
+        image.pixels = jpeg_frames(frames[range].to_vec());
+        parts.push(image);
+    }
+    series.push(("concatenation", parts));
+
+    for (name, instances) in &series {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = write_all(dir.path(), instances);
+        assert_eq!(claim(&paths[0]), Claim::Fallback, "{name}");
+        let theirs = WsiFile::open(&paths[0]).unwrap();
+        assert!(
+            theirs.properties().quickhash1.is_some(),
+            "{name}: OpenSlide reads it"
+        );
+        let mine = open(&paths[0]).unwrap();
+        assert_eq!(mine.properties.width, theirs.properties().width);
+        let (width, height, reference) = level_pixels(&theirs, 0);
+        let mut pixels = vec![0u8; reference.len()];
+        mine.source
+            .read_region_into(
+                Region {
+                    x: 0,
+                    y: 0,
+                    level: 0,
+                    width,
+                    height,
+                },
+                AlphaMode::Straight,
+                &mut pixels,
+            )
+            .unwrap();
+        let mut compared = 0u64;
+        let mut missing = 0u64;
+        for (p, q) in pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(reference.as_chunks::<4>().0)
+        {
+            assert_eq!(p[3], q[3], "{name}: the same pixels have data");
+            if p[3] == 0 {
+                missing += 1;
+            } else {
+                compared += 1;
+                for c in 0..3 {
+                    assert!(p[c].abs_diff(q[c]) <= 4, "{name}: {p:?} vs {q:?}");
+                }
+            }
+        }
+        let expected_missing = if *name == "concatenation" {
+            0
+        } else {
+            256 * 256
+        };
+        assert_eq!(missing, expected_missing, "{name}");
+        assert!(compared > 100_000, "{name}");
+    }
 }
