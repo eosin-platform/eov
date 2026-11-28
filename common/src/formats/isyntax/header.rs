@@ -26,6 +26,14 @@ pub(crate) const MAX_HEADER_BYTES: u64 = 256 << 20;
 /// Most XML nodes accepted in a header.
 const MAX_NODES: u32 = 1 << 20;
 
+/// Deepest nesting of elements in a header (real headers nest about a
+/// dozen deep). roxmltree parses elements recursively: a file nested
+/// thousands of elements deep would overflow the stack.
+const MAX_DEPTH: usize = 128;
+
+/// Most properties published.
+const MAX_PROPERTIES: usize = 512;
+
 /// Longest property value published (longer values are binary data).
 const MAX_PROPERTY_CHARS: usize = 1024;
 
@@ -332,6 +340,9 @@ fn image_icc_profile(image: Node<'_, '_>) -> Option<Vec<u8>> {
 /// OpenSlide names those of Philips TIFF.
 fn publish(object: Node<'_, '_>, properties: &mut BTreeMap<String, String>) {
     for attribute in attributes(object) {
+        if properties.len() >= MAX_PROPERTIES {
+            return;
+        }
         if attribute.name.is_empty()
             || attribute.is_array()
             || UNPUBLISHED_VALUES.contains(&attribute.tag)
@@ -349,8 +360,82 @@ fn publish(object: Node<'_, '_>, properties: &mut BTreeMap<String, String>) {
     }
 }
 
+/// Whether no element of `text` is nested more than [`MAX_DEPTH`] deep
+/// (of well-formed XML; malformed XML is refused by the parser).
+fn nested_at_most(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    // Where a search from `from` for `what` ends.
+    let find = |from: usize, what: &[u8]| -> Option<usize> {
+        bytes
+            .get(from..)?
+            .windows(what.len())
+            .position(|window| window == what)
+            .map(|at| from + at + what.len())
+    };
+    let mut depth = 0usize;
+    let mut at = 0;
+    while let Some(next) = bytes
+        .get(at..)
+        .and_then(|rest| rest.iter().position(|&b| b == b'<'))
+    {
+        at += next;
+        let rest = &bytes[at..];
+        let skipped = if rest.starts_with(b"<!--") {
+            find(at + 4, b"-->")
+        } else if rest.starts_with(b"<![CDATA[") {
+            find(at + 9, b"]]>")
+        } else if rest.starts_with(b"<?") {
+            find(at + 2, b"?>")
+        } else {
+            None
+        };
+        if let Some(end) = skipped {
+            at = end;
+            continue;
+        }
+        if rest.starts_with(b"</") {
+            depth = depth.saturating_sub(1);
+            at += 2;
+            continue;
+        }
+        if rest.starts_with(b"<!") {
+            at += 2;
+            continue;
+        }
+        // A start tag: its `>` lies outside quotes.
+        let mut quote = None;
+        let mut end = at + 1;
+        while let Some(&byte) = bytes.get(end) {
+            match quote {
+                Some(mark) if byte == mark => quote = None,
+                Some(_) => {}
+                None if byte == b'"' || byte == b'\'' => quote = Some(byte),
+                None if byte == b'>' => break,
+                None => {}
+            }
+            end += 1;
+        }
+        if end >= bytes.len() {
+            return true; // not well-formed: the parser says so
+        }
+        if bytes[end - 1] != b'/' {
+            depth += 1;
+            if depth > MAX_DEPTH {
+                return false;
+            }
+        }
+        at = end + 1;
+    }
+    true
+}
+
 /// Parses the header text.
 pub(crate) fn parse(text: &str, data_offset: u64, name: &str) -> Result<Header> {
+    if !nested_at_most(text) {
+        return Err(invalid(format!(
+            "{name}: the iSyntax header nests elements too deeply"
+        )));
+    }
     let options = roxmltree::ParsingOptions {
         allow_dtd: false,
         nodes_limit: MAX_NODES,

@@ -27,7 +27,7 @@
 //! eov shows one level per scale (level `s` is 1 / 2^s of the full
 //! resolution). The reconstructed images lie in a grid of `2 bw × 2 bh`
 //! tiles that includes the wavelet padding: the image starts
-//! [`Reader::offset`] pixels into it at each scale.
+//! [`Reader`]'s `offsets` pixels into it at each scale.
 
 mod cache;
 mod header;
@@ -66,7 +66,7 @@ use tracing::{debug, warn};
 /// Bytes read to recognise a file.
 const HEAD_BYTES: usize = 4096;
 
-/// Longest side of a tile image (2 × the largest codeblock side).
+/// Longest side of an image (the framework refuses larger ones).
 const MAX_IMAGE_SIDE: u64 = raster::MAX_SIDE;
 
 /// Whether `path` is a file of this reader: an XML header of an iSyntax

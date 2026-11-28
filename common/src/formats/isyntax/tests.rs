@@ -943,3 +943,23 @@ fn tile_borders_have_no_seams() {
         }
     }
 }
+
+#[test]
+fn deeply_nested_headers_are_refused_without_overflow() {
+    // Nested data objects, then nested attributes.
+    let mut xml = String::from("<DataObject ObjectType=\"DPUfsImport\">");
+    let depth = 100_000;
+    for _ in 0..depth {
+        xml.push_str("<DataObject>");
+    }
+    for _ in 0..depth {
+        xml.push_str("</DataObject>");
+    }
+    xml.push_str("</DataObject>");
+    assert!(header::parse(&xml, 0, "deep").is_err());
+    let mut xml = String::from("<DataObject ObjectType=\"DPUfsImport\">");
+    for _ in 0..depth {
+        xml.push_str("<Attribute Name=\"A\" Group=\"0x0008\" Element=\"0x0070\" PMSVR=\"IDataObjectArray\"><Array>");
+    }
+    assert!(header::parse(&xml, 0, "open").is_err());
+}
