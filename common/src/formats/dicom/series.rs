@@ -1131,6 +1131,7 @@ fn full_placements(image: &Image<'_>) -> Result<Vec<Placement>> {
                 .filter(|identifier| !identifier.is_empty())
                 .unwrap_or_else(|| format!("#{}", path + 1))
         };
+        let mut found: Vec<(u64, PlaneKey, u64)> = Vec::new();
         for plane in 0..planes {
             let base = (path * planes + plane) * per_plane;
             if base >= image.frames {
@@ -1156,9 +1157,19 @@ fn full_placements(image: &Image<'_>) -> Result<Vec<Placement>> {
                     None => PlaneKey::Unknown(plane as u32),
                 }
             };
+            found.push((plane, key, base));
+        }
+        // Planes the file does not tell apart are numbered.
+        let distinct: HashSet<PlaneKey> = found.iter().map(|(_, key, _)| *key).collect();
+        for &(plane, key, base) in &found {
+            let plane = if distinct.len() == found.len() {
+                key
+            } else {
+                PlaneKey::Unknown(plane as u32)
+            };
             out.push(Placement {
                 path: path_id.clone(),
-                plane: key,
+                plane,
                 grid: Grid::Full { across, down, base },
             });
         }

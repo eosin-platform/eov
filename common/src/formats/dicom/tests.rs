@@ -2483,3 +2483,38 @@ fn stacks_scanned_over_a_focus_map_are_numbered_planes() {
     wsi.set_focal_plane(2).unwrap();
     assert_eq!(pixel(&wsi, 0, 7 * 32 + 5, 20), [130, 70, 0, 255]);
 }
+
+#[test]
+fn planes_the_file_does_not_tell_apart_are_numbered() {
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (64, 64);
+    let frames = full_frames((64, 64), tile, 3, 1, |c, r, z, _| {
+        tile_rgb(tile, colour(c, r, z, 0))
+    });
+    let mut image = Instance::volume(1, (64, 64), tile);
+    image.planes = 3;
+    image.spacing = Some(0.001);
+    image.frames = 3;
+    image.pixels = Pixels::Native(frames.concat());
+    // The frames all claim the same Z offset.
+    for _ in 0..3 {
+        image.per_frame.push(Frame {
+            column: 0,
+            row: 0,
+            z: Some(2.0),
+            path: None,
+        });
+    }
+    let path = image.write(dir.path());
+    let wsi = WsiFile::open(&path).unwrap();
+    assert_eq!((wsi.focal_planes(), wsi.focal_plane()), (3, 1));
+    for plane in 0..3u32 {
+        wsi.set_focal_plane(plane).unwrap();
+        let [r, g, b] = colour(0, 0, plane, 0);
+        assert_eq!(pixel(&wsi, 0, 10, 10), [r, g, b, 255], "plane {plane}");
+        assert_eq!(
+            wsi.property(&format!("dicom.focal-plane[{plane}].z-offset-um")),
+            None
+        );
+    }
+}
