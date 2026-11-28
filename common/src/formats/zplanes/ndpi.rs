@@ -39,6 +39,19 @@ const IMAGE_LENGTH: u16 = 257;
 const STRIP_OFFSETS: u16 = 273;
 const STRIP_BYTE_COUNTS: u16 = 279;
 
+/// The tags this module reads; the others are not kept.
+const TAGS: [u16; 9] = [
+    IMAGE_WIDTH,
+    IMAGE_LENGTH,
+    STRIP_OFFSETS,
+    STRIP_BYTE_COUNTS,
+    NDPI_FORMAT_FLAG,
+    NDPI_SOURCELENS,
+    NDPI_FOCAL_PLANE,
+    NDPI_MCU_STARTS,
+    NDPI_MCU_STARTS_HIGH,
+];
+
 /// Most IFDs followed (a deep stack has a few hundred).
 const MAX_IFDS: usize = 4096;
 /// Most entries in one IFD.
@@ -161,7 +174,9 @@ impl Ndpi {
                 low: [raw[8], raw[9], raw[10], raw[11]],
                 high: u32::from_le_bytes([high[0], high[1], high[2], high[3]]),
             };
-            ifd.entries.insert(tag, entry);
+            if TAGS.contains(&tag) {
+                ifd.entries.insert(tag, entry);
+            }
         }
         Ok((ifd, next))
     }
