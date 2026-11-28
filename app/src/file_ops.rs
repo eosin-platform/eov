@@ -561,6 +561,10 @@ pub fn set_series_from_file_parent(
     state: &Arc<RwLock<AppState>>,
     path: &Path,
 ) {
+    // A slide on a server has no folder of neighbours.
+    if eov_common::wsi::location::is_uri(path) {
+        return;
+    }
     let Some(parent) = path.parent() else {
         return;
     };
@@ -922,9 +926,7 @@ fn report_view_warnings(path: &Path, warnings: &[String]) {
 }
 
 fn display_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
+    eov_common::wsi::location::display_name(path)
 }
 
 /// The minimap thumbnail of a slide (worker thread: it reads the slide).

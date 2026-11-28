@@ -138,6 +138,21 @@ impl FileStamp {
     }
 }
 
+impl FileStamp {
+    /// The stamp of a slide URI: no file, so every open of the same URI
+    /// matches.
+    pub(crate) fn remote() -> Self {
+        Self {
+            len: 0,
+            modified: None,
+            #[cfg(unix)]
+            dev: 0,
+            #[cfg(unix)]
+            ino: 0,
+        }
+    }
+}
+
 pub(crate) fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }

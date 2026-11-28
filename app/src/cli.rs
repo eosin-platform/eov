@@ -710,7 +710,8 @@ enum CliCommand {
     /// and regions, ICC profile, associated images, quickhash and every
     /// OpenSlide property.
     Probe {
-        /// The slide.
+        /// The slide: a file, or a slide URI (omero://…) that a plugin
+        /// opens.
         file: PathBuf,
         /// Print machine-readable JSON.
         #[arg(long)]
@@ -2284,6 +2285,11 @@ fn run_convert_cli(args: &ConvertArgs) {
 }
 
 fn validate_input_file(path: &Path) -> Result<()> {
+    // A slide URI: the plugin that declares its scheme opens it, or says
+    // why not.
+    if eov_common::wsi::location::is_uri(path) {
+        return Ok(());
+    }
     if !path.exists() {
         bail!("input file does not exist: {}", path.display());
     }

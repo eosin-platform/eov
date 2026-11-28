@@ -1,8 +1,10 @@
 //! Slide readers from outside this crate: the slide sources of plugins (see
 //! the app's `plugin_runtime::slide_sources`). [`register_opener`] makes a
-//! reader's file extensions known; [`super::source::open`] asks it for files
-//! with those extensions that eov's own readers cannot open (they keep the
-//! formats they read).
+//! reader's file extensions and URI schemes known; [`super::source::open`]
+//! asks it for files with those extensions that eov's own readers cannot
+//! open (they keep the formats they read), and
+//! [`WsiFile::open`](crate::WsiFile::open) for slide URIs with its schemes
+//! (see [`super::location`]).
 //!
 //! A reader gives the slide's metadata once ([`ExternalSlideInfo`]) and reads
 //! regions of a level in that level's pixels as straight RGBA; this module
@@ -58,6 +60,13 @@ pub struct ExternalSlideInfo {
     pub properties: BTreeMap<String, String>,
     /// Name, width and height of each associated image.
     pub associated_images: Vec<(String, u32, u32)>,
+    /// For a slide opened from a URI: the reader's stable, globally unique
+    /// id of the image, the key its annotations and results are kept under
+    /// (the URI when absent). Ignored for files.
+    pub identity: Option<String>,
+    /// Other files the slide consists of (absolute paths), hashed into its
+    /// identity with the opened file. Ignored for URIs.
+    pub member_files: Vec<std::path::PathBuf>,
 }
 
 /// An open external slide. Read from several threads at once.
@@ -94,6 +103,20 @@ pub trait ExternalOpener: Send + Sync {
         &self,
         path: &Path,
     ) -> std::result::Result<(ExternalSlideInfo, Box<dyn ExternalSlide>), String>;
+
+    /// URI schemes it reads (lower case, `omero` for `omero://…`).
+    fn schemes(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Opens the slide at `uri`, whose scheme is one of
+    /// [`schemes`](Self::schemes).
+    fn open_uri(
+        &self,
+        uri: &str,
+    ) -> std::result::Result<(ExternalSlideInfo, Box<dyn ExternalSlide>), String> {
+        Err(format!("{} does not open URIs ({uri})", self.reader_name()))
+    }
 }
 
 type Openers = Vec<(String, Arc<dyn ExternalOpener>)>;
@@ -127,6 +150,28 @@ pub fn external_extensions() -> Vec<String> {
     extensions
 }
 
+/// Every URI scheme an external reader reads (lower case, sorted).
+pub fn external_schemes() -> Vec<String> {
+    let mut schemes: Vec<String> = OPENERS
+        .read()
+        .iter()
+        .flat_map(|(_, opener)| opener.schemes())
+        .collect();
+    schemes.sort();
+    schemes.dedup();
+    schemes
+}
+
+/// The opener for URIs of `scheme` (lower case), the first by key when
+/// several claim it.
+pub(crate) fn opener_for_scheme(scheme: &str) -> Option<Arc<dyn ExternalOpener>> {
+    OPENERS
+        .read()
+        .iter()
+        .find(|(_, opener)| opener.schemes().iter().any(|own| own == scheme))
+        .map(|(_, opener)| Arc::clone(opener))
+}
+
 /// The opener for `path`'s extension, the first by key when several claim
 /// it.
 pub(crate) fn opener_for(path: &Path) -> Option<Arc<dyn ExternalOpener>> {
@@ -150,6 +195,56 @@ pub(crate) fn open(path: &Path, opener: &dyn ExternalOpener) -> Result<Opened> {
             opener.reader_name()
         ))
     })?;
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let mut members: Vec<std::path::PathBuf> = Vec::new();
+    for member in &info.member_files {
+        let member = if member.is_absolute() {
+            member.clone()
+        } else {
+            folder.join(member)
+        };
+        if member.is_file() && !members.contains(&member) && member != path {
+            members.push(member);
+        }
+    }
+    let member_files = (!members.is_empty()).then(|| {
+        let mut all = vec![path.to_path_buf()];
+        all.extend(members);
+        all
+    });
+    build(path, file_name, opener, info, slide, None, member_files)
+}
+
+/// Opens the slide at `uri` with `opener`; `location` is the URI as a path.
+pub(crate) fn open_uri(location: &Path, uri: &str, opener: &dyn ExternalOpener) -> Result<Opened> {
+    let name = super::location::display_name(location);
+    let (info, slide) = opener.open_uri(uri).map_err(|error| {
+        Error::OpenFile(format!(
+            "{}: {} could not open it: {error}",
+            super::location::redacted(location),
+            opener.reader_name()
+        ))
+    })?;
+    let identity = info
+        .identity
+        .as_deref()
+        .map(str::trim)
+        .filter(|identity| !identity.is_empty())
+        .unwrap_or(uri)
+        .to_string();
+    build(location, name, opener, info, slide, Some(identity), None)
+}
+
+/// The opened slide from what `opener` said about it.
+fn build(
+    path: &Path,
+    file_name: String,
+    opener: &dyn ExternalOpener,
+    info: ExternalSlideInfo,
+    slide: Box<dyn ExternalSlide>,
+    remote_identity: Option<String>,
+    member_files: Option<Vec<std::path::PathBuf>>,
+) -> Result<Opened> {
     if info.levels.is_empty() {
         return Err(Error::InvalidFormat(format!(
             "{file_name}: {} gave no levels",
@@ -250,6 +345,8 @@ pub(crate) fn open(path: &Path, opener: &dyn ExternalOpener) -> Result<Opened> {
             slide,
             failing: AtomicBool::new(false),
             last_error: Mutex::new(None),
+            remote_identity,
+            member_files,
         }),
         properties,
         property_map,
@@ -264,6 +361,10 @@ struct ExternalSource {
     /// The last read failed.
     failing: AtomicBool,
     last_error: Mutex<Option<String>>,
+    /// For URI slides, the key of their annotations and results.
+    remote_identity: Option<String>,
+    /// The opened file and the other files the reader listed, if any.
+    member_files: Option<Vec<std::path::PathBuf>>,
 }
 
 /// A level-0 coordinate in pixels of a level of `downsample` (as the
@@ -398,6 +499,14 @@ impl SlideSource for ExternalSource {
     }
 
     fn clear_bad_regions(&self) {}
+
+    fn remote_identity(&self) -> Option<String> {
+        self.remote_identity.clone()
+    }
+
+    fn member_files(&self) -> Option<Vec<std::path::PathBuf>> {
+        self.member_files.clone()
+    }
 }
 
 #[cfg(test)]
@@ -552,6 +661,111 @@ mod tests {
 
         unregister_opener("test-reader");
         assert!(!external_extensions().contains(&"grad".to_string()));
+    }
+
+    /// The gradient format behind `gradient://` URIs: `gradient://host/<id>`
+    /// opens with the identity `gradient:<id>` unless the id is `anon`.
+    struct GradientServer;
+
+    impl ExternalOpener for GradientServer {
+        fn reader_name(&self) -> String {
+            "the test server".into()
+        }
+
+        fn extensions(&self) -> Vec<String> {
+            vec!["gradmember".into()]
+        }
+
+        fn schemes(&self) -> Vec<String> {
+            vec!["gradient".into()]
+        }
+
+        fn open(
+            &self,
+            path: &Path,
+        ) -> std::result::Result<(ExternalSlideInfo, Box<dyn ExternalSlide>), String> {
+            let (mut info, slide) = GradientFormat.open(path)?;
+            info.member_files = vec!["pixels.bin".into(), "absent.bin".into()];
+            Ok((info, slide))
+        }
+
+        fn open_uri(
+            &self,
+            uri: &str,
+        ) -> std::result::Result<(ExternalSlideInfo, Box<dyn ExternalSlide>), String> {
+            let id = uri.rsplit('/').next().unwrap_or_default();
+            if id == "missing" {
+                return Err("no such image".into());
+            }
+            let (mut info, slide) = GradientFormat.open(Path::new(uri))?;
+            info.identity = (id != "anon").then(|| format!("gradient:{id}"));
+            info.member_files = vec!["/etc/passwd".into()];
+            Ok((info, slide))
+        }
+    }
+
+    #[test]
+    fn slide_uris_open_through_the_plugin_that_declares_their_scheme() {
+        let uri = Path::new("gradient://User:Secret@server.example/images/42");
+        let error = WsiFile::open(uri).unwrap_err().to_string();
+        assert!(error.contains("gradient://"), "{error}");
+        register_opener("test-server", Arc::new(GradientServer));
+        assert!(external_schemes().contains(&"gradient".to_string()));
+
+        let wsi = WsiFile::open(uri).unwrap();
+        assert!(wsi.is_remote());
+        assert_eq!(wsi.properties().path, uri);
+        assert_eq!(wsi.properties().filename, "42");
+        assert_eq!(
+            wsi.read_region(10, 20, 0, 1, 1).unwrap()[..4],
+            [10, 20, 0, 255]
+        );
+        // The same URI shares the handle; the identity is the plugin's.
+        let again = WsiFile::open(uri).unwrap();
+        assert!(again.shares_handle_with(&wsi));
+        assert_eq!(wsi.remote_identity().as_deref(), Some("gradient:42"));
+        assert_eq!(wsi.member_files(), None, "URIs have no files");
+        let key = wsi.identity().unwrap().key().to_string();
+        let other_uri = WsiFile::open("gradient://mirror.example/images/42").unwrap();
+        assert!(!other_uri.shares_handle_with(&wsi));
+        assert_eq!(
+            other_uri.identity().unwrap().key(),
+            key,
+            "same image id, same key"
+        );
+        // Without an id of its own, the URI is the key.
+        let anon = WsiFile::open("gradient://server.example/images/anon").unwrap();
+        assert_eq!(
+            anon.remote_identity().as_deref(),
+            Some("gradient://server.example/images/anon")
+        );
+        assert_ne!(anon.identity().unwrap().key(), key);
+        // Errors name the URI without its credentials.
+        let error = WsiFile::open("gradient://User:Secret@server.example/missing")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("no such image") && !error.contains("Secret"),
+            "{error}"
+        );
+
+        // Files of the format list their member files.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("slide.gradmember");
+        std::fs::write(&path, b"index").unwrap();
+        std::fs::write(dir.path().join("pixels.bin"), b"pixels").unwrap();
+        let file = WsiFile::open(&path).unwrap();
+        assert!(!file.is_remote());
+        assert_eq!(file.remote_identity(), None);
+        assert_eq!(
+            file.member_files(),
+            Some(vec![path.clone(), dir.path().join("pixels.bin")])
+        );
+        let identity = file.identity().unwrap();
+        assert_eq!(identity.members.len(), 2);
+
+        unregister_opener("test-server");
+        assert!(!external_schemes().contains(&"gradient".to_string()));
     }
 
     #[test]

@@ -186,23 +186,25 @@ exports it converted to sRGB unless the user turns that off;
 
 ## Slide formats
 
-A plugin can read slide formats eov does not read itself, such as Philips
-iSyntax or Olympus VSI: declare them in the manifest, so eov knows their
-file extensions without running any plugin code, and implement
-`Plugin::open_slide`:
+A plugin can read slide formats eov does not read itself, and slides on
+image servers (OMERO, DICOMweb, …): declare them in the manifest, so eov
+knows their file extensions and URI schemes without running any plugin
+code, and implement `Plugin::open_slide`:
 
 ```toml
 [[slide_formats]]
-id = "isyntax"                 # unique within the plugin
-name = "Philips iSyntax"       # the format's name (not shown yet)
-extensions = ["isyntax"]       # without the dot, any case
+id = "myformat"                # unique within the plugin
+name = "My format"             # the format's name (not shown yet)
+extensions = ["myfmt"]         # without the dot, any case
+schemes = ["myserver"]         # myserver://… addresses (optional)
 ```
 
 ```rust
 impl Plugin for MyFormats {
     fn open_slide(&self, request: &SlideOpenRequest) -> Result<Box<dyn SlideReader>, String> {
         // request.format_id names the [[slide_formats]] entry,
-        // request.location the file (an absolute path).
+        // request.location the file (an absolute path) or, when
+        // request.is_uri, the address as the user gave it.
         Ok(Box::new(MySlide::open(&request.location)?))
     }
     // create, on_event, … as usual
@@ -238,15 +240,38 @@ are ignored.
 - **Where.** Slides open in eov's window and in the commands that read
   slides (`eov batch`, `eov dataset patches`, `eov qc`, `eov convert`,
   `eov probe`), which start the installed plugins with formats without a
-  window. Only files are opened for now: URI schemes
-  (`schemes = ["omero"]`) are accepted in the manifest but not yet offered.
+  window.
+- **Addresses.** A `scheme://…` address with a scheme a format declares
+  (any case; at least two characters, so Windows drive letters stay
+  paths; not `file`, which eov decodes to a path itself) is handed to the
+  plugin as it was given, with `SlideOpenRequest::is_uri` set. Addresses
+  come from the command line (`eov myserver://host/image/1`,
+  `eov probe myserver://…`), from the plugin's own interface
+  (`Host::open_file` takes them, so a server browser in a sidebar can open
+  what the user picks), and from `eov://open?path=…` links and scripts,
+  which open an address only when its host is listed in
+  `trusted_link_servers` in `config.toml` (a web page must not make your
+  plugin connect anywhere). Give each image a stable
+  `SlideInfo::identity` (`myserver:host:image:1234`): eov keeps the slide's
+  bookmarks, annotations and analysis results under it, so it must stay
+  the same whichever address reached the image; without one the address
+  is the key. eov shows the address's last path segment as the slide's
+  name, keeps the address in its recent list and session and in the tab's
+  "Copy Path", and logs it only at debug level without any `user:password@`
+  part: do not put passwords or tokens in addresses; keep credentials in
+  the plugin.
+- **Files of one slide.** A format whose slides span several files lists
+  the others in `SlideInfo::member_files` (relative to the opened file's
+  folder, or absolute): eov hashes them into the slide's identity with the
+  opened file, so a changed pixel file gives the slide a new identity.
 - **Compatibility.** Libraries built before slide sources were added (their
   root module lacks the `slide_source` field) still load, without formats;
   a library with formats loads into an eov without them, which ignores
   `[[slide_formats]]`.
 - **Testing.** `TestHarness::open_slide` opens a slide through the same FFI
   path eov uses; the example plugin's checkerboard format
-  (`example-plugin`, `.excheck` files) shows the whole thing.
+  (`example-plugin`, `.excheck` files and `excheck://` addresses) shows the
+  whole thing.
 
 ## Translations
 

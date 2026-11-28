@@ -12,6 +12,8 @@
 //! - a slide format: `.excheck` files, whose first line is
 //!   `eov-example-checker`, open as an 8192 × 6144 checkerboard slide with
 //!   three levels (`[[slide_formats]]` in `plugin.toml`, [`CheckerSlide`]),
+//!   and so do `excheck://…` addresses, as slides from an image server
+//!   would ([`RemoteCheckerSlide`]),
 //! - translations: every text a user reads is written in English and
 //!   marked, with [`tr!`] in Rust and `@tr` in the sidebar, for the
 //!   catalogs in `translations/` (`[i18n]` in `plugin.toml`); what the
@@ -438,13 +440,48 @@ impl SlideReader for CheckerSlide {
     }
 }
 
+/// A checkerboard opened from an `excheck://host/name` address, as a slide
+/// on an image server would be: there is no file, so the slide names
+/// itself with [`SlideInfo::identity`], the key eov keeps its annotations
+/// and results under.
+pub struct RemoteCheckerSlide {
+    identity: String,
+}
+
+impl SlideReader for RemoteCheckerSlide {
+    fn info(&self) -> SlideInfo {
+        SlideInfo {
+            identity: Some(self.identity.clone()),
+            ..CheckerSlide.info()
+        }
+    }
+
+    fn read_region(&self, region: &SlideRegion, out: &mut [u8]) -> Result<(), String> {
+        CheckerSlide.read_region(region, out)
+    }
+}
+
 impl Plugin for ExamplePlugin {
-    /// Opens `.excheck` files that start with [`CHECKER_HEADER`]. Why a
-    /// file does not open is said in English, as eov's own readers say it:
-    /// eov writes it to its log, returns it to scripts, and shows it to the
-    /// user inside its own, translated message.
+    /// Opens `.excheck` files that start with [`CHECKER_HEADER`], and
+    /// `excheck://host/name` addresses. Why a slide does not open is said
+    /// in English, as eov's own readers say it: eov writes it to its log,
+    /// returns it to scripts, and shows it to the user inside its own,
+    /// translated message.
     fn open_slide(&self, request: &SlideOpenRequest) -> Result<Box<dyn SlideReader>, String> {
         use std::io::Read;
+        if request.is_uri {
+            // A real plugin would ask its server here. The id must stay the
+            // same for the same image, whichever address reached it.
+            let name = request
+                .location
+                .split_once("://")
+                .map(|(_, rest)| rest.trim_end_matches('/'))
+                .filter(|rest| !rest.is_empty())
+                .ok_or_else(|| format!("{} names no board", request.location))?;
+            return Ok(Box::new(RemoteCheckerSlide {
+                identity: format!("example-checker:{name}"),
+            }));
+        }
         let mut start = Vec::with_capacity(CHECKER_HEADER.len());
         std::fs::File::open(&request.location)
             .and_then(|file| {
@@ -863,6 +900,21 @@ mod slide_tests {
             .unwrap();
         assert_eq!(&coarse[..4], CheckerSlide::DARK);
         assert_eq!(&coarse[4..8], CheckerSlide::LIGHT);
+
+        // An address opens the same board, named by its identity.
+        let remote = harness
+            .open_slide(&SlideOpenRequest {
+                format_id: "checker".into(),
+                location: "excheck://example/board".into(),
+                is_uri: true,
+            })
+            .unwrap();
+        let remote_info = remote.info().unwrap();
+        assert_eq!(
+            remote_info.identity.as_deref(),
+            Some("example-checker:example/board")
+        );
+        assert_eq!(remote_info.levels, info.levels);
 
         // Other files are refused with the reason, in English as eov's own
         // readers give it (eov logs it and returns it to scripts).

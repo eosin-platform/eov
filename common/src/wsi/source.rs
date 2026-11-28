@@ -151,6 +151,20 @@ pub(crate) trait SlideSource: Send + Sync {
         ))
     }
 
+    /// For a slide opened from a URI, the key its annotations and results
+    /// are kept under: the reader's stable id of the image, or the URI.
+    /// `None` for files, which are identified by their content.
+    fn remote_identity(&self) -> Option<String> {
+        None
+    }
+
+    /// The files the slide consists of, when the reader lists them (a
+    /// plugin's `SlideInfo::member_files`); `None` leaves them to
+    /// [`crate::file_id::slide_member_files`].
+    fn member_files(&self) -> Option<Vec<std::path::PathBuf>> {
+        None
+    }
+
     /// The OpenSlide handle behind the source, for tests that poison it.
     #[cfg(test)]
     fn openslide_handle(&self) -> Option<&super::health::HandleCell> {
@@ -164,6 +178,17 @@ pub(crate) struct Opened {
     pub properties: WsiProperties,
     pub property_map: BTreeMap<String, String>,
     pub associated_images: Vec<AssociatedImage>,
+}
+
+/// Opens the slide at `uri` (a [`super::location`] URI whose scheme is
+/// `scheme`) with the plugin that declares the scheme.
+pub(crate) fn open_uri(location: &Path, uri: &str, scheme: &str) -> Result<Opened> {
+    match super::external::opener_for_scheme(scheme) {
+        Some(opener) => super::external::open_uri(location, uri, opener.as_ref()),
+        None => Err(Error::UnsupportedFormat(format!(
+            "no installed plugin opens {scheme}:// slides"
+        ))),
+    }
 }
 
 /// Opens `path` with the backend that reads it.

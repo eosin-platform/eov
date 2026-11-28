@@ -18,6 +18,9 @@ data = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='
 id = "checker"
 name = "Example checkerboard slides"
 extensions = ["excheck"]
+# ...and excheck:// addresses, as a plugin for an image server would
+# declare its scheme (`eov excheck://example/board`).
+schemes = ["excheck"]
 
 [ui]
 slint = ">=1.17"
