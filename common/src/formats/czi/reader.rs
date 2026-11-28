@@ -278,18 +278,27 @@ impl CziReader {
         let block = &self.blocks[index];
         let location = self.location(index)?;
         let bpp = block.pixel.bytes_per_pixel() as u64;
-        let row_bytes = u64::from(block.x.stored) * bpp;
-        let needed = row_bytes * u64::from(block.y.stored);
-        if location.len < needed {
+        let needed = decode::pixel_bytes(block.pixel, block.x.stored, block.y.stored);
+        let Some(needed) = needed.filter(|&needed| location.len >= needed) else {
             return Err(Error::InvalidFormat(format!(
-                "uncompressed data is {} of {needed} bytes",
-                location.len
+                "uncompressed data is {} bytes for {} × {} {} pixels",
+                location.len,
+                block.x.stored,
+                block.y.stored,
+                block.pixel.name()
             )));
-        }
+        };
+        // `needed` fits, so every row and column offset below does too.
+        let row_bytes = needed / u64::from(block.y.stored);
         let row_count = u64::from(rows.1 - rows.0 + 1);
         let col_count = u64::from(cols.1 - cols.0 + 1);
-        let (data, width, first_col) = if row_count == 1 || row_bytes <= 4 * col_count * bpp {
-            // Whole rows in one read.
+        // Reading whole rows is one read; reading only the columns needed is
+        // one read per row. Whole rows, unless they are much more data.
+        // (Rows and columns lie inside the block, so none of this exceeds
+        // `needed`.)
+        let exact = row_count * col_count * bpp;
+        let whole = row_count * row_bytes;
+        let (data, width, first_col) = if whole <= exact.saturating_mul(4).max(4 << 20) {
             let data = self.file.read_vec_at(
                 location.offset + u64::from(rows.0) * row_bytes,
                 row_count * row_bytes,

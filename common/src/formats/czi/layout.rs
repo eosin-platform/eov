@@ -72,6 +72,66 @@ pub(super) struct SceneLayout {
     pub height: u64,
 }
 
+/// A scene, channel, plane and time point.
+type Image = (u32, u32, u32, u32);
+
+/// Whether the subblocks `pyramid` show what the subblocks `finest` show:
+/// the centres of up to 64 of the latter (evenly spread) lie in some
+/// pyramid subblock, with at most one in 32 missing.
+fn covers(blocks: &[Block], finest: &[u32], pyramid: &[u32]) -> bool {
+    const SAMPLES: usize = 64;
+    // A hostile directory must not make this slow.
+    if finest.len().min(SAMPLES) as u64 * pyramid.len() as u64 > 1 << 22 {
+        return true;
+    }
+    let step = finest.len().div_ceil(SAMPLES).max(1);
+    let sampled = finest.len().div_ceil(step);
+    let missed = finest
+        .iter()
+        .step_by(step)
+        .filter(|&&index| {
+            let block = &blocks[index as usize];
+            let x = block.x.start + i64::from(block.x.size) / 2;
+            let y = block.y.start + i64::from(block.y.size) / 2;
+            !pyramid.iter().any(|&index| {
+                let candidate = &blocks[index as usize];
+                let inside = |span: Span, at: i64| {
+                    at >= span.start && at < span.start + i64::from(span.size)
+                };
+                inside(candidate.x, x) && inside(candidate.y, y)
+            })
+        })
+        .count();
+    missed * 32 <= sampled
+}
+
+/// How many scenes lie (by more than half) on an earlier scene.
+fn overlapping_scenes(scenes: &[SceneLayout]) -> usize {
+    // Wells of a plate can be many, but not this many.
+    if scenes.len() > 256 {
+        return 0;
+    }
+    let area = |s: &SceneLayout| s.width as f64 * s.height as f64;
+    let overlap = |a: &SceneLayout, b: &SceneLayout| {
+        let width = (a.x + a.width as i64).min(b.x + b.width as i64) - a.x.max(b.x);
+        let height = (a.y + a.height as i64).min(b.y + b.height as i64) - a.y.max(b.y);
+        if width <= 0 || height <= 0 {
+            0.0
+        } else {
+            width as f64 * height as f64
+        }
+    };
+    scenes
+        .iter()
+        .enumerate()
+        .filter(|(index, scene)| {
+            scenes[..*index]
+                .iter()
+                .any(|earlier| overlap(scene, earlier) * 2.0 > area(scene).min(area(earlier)))
+        })
+        .count()
+}
+
 /// What the subblocks add up to.
 #[derive(Debug)]
 pub(super) struct Layout {
@@ -94,7 +154,8 @@ pub(super) struct Layout {
     pub scenes: Vec<SceneLayout>,
     /// The mosaic tiles (distinct M indices).
     pub mosaic_tiles: usize,
-    /// Dimensions with several values of which eov shows one, described.
+    /// What of the file eov leaves out, described (dimensions of which one
+    /// value is shown, pyramid levels that are incomplete).
     pub notes: Vec<String>,
     /// Directory entries without image data (no X or Y extent).
     pub skipped: usize,
@@ -307,16 +368,40 @@ pub(super) fn build(entries: &[Entry]) -> Result<Layout> {
         }
     }
 
-    // Image streams: one scene, channel, plane and time point.
-    type Image = (u32, u32, u32, u32);
+    // Images: one scene, channel, plane and time point. The stored pixels
+    // of each image's subblocks per zoom factor, without pyramid factors
+    // that leave part of the image out (an unfinished pyramid).
     let image_of = |b: &Block| (b.scene, b.channel, b.plane, b.time);
-    let mut factors: HashMap<Image, BTreeMap<u32, u64>> = HashMap::new();
-    for block in &blocks {
-        *factors
+    let mut members: HashMap<Image, BTreeMap<u32, Vec<u32>>> = HashMap::new();
+    for (index, block) in blocks.iter().enumerate() {
+        members
             .entry(image_of(block))
             .or_default()
             .entry(block.factor)
-            .or_default() += u64::from(block.x.stored) * u64::from(block.y.stored);
+            .or_default()
+            .push(index as u32);
+    }
+    let mut factors: HashMap<Image, BTreeMap<u32, u64>> = HashMap::new();
+    let mut incomplete = 0usize;
+    for (image, by_factor) in &members {
+        let finest = by_factor.values().next().map(Vec::as_slice).unwrap_or(&[]);
+        let present = factors.entry(*image).or_default();
+        for (index, (factor, indices)) in by_factor.iter().enumerate() {
+            if index > 0 && !covers(&blocks, finest, indices) {
+                incomplete += 1;
+                continue;
+            }
+            let pixels = indices.iter().fold(0u64, |pixels, &i| {
+                let block = &blocks[i as usize];
+                pixels.saturating_add(u64::from(block.x.stored) * u64::from(block.y.stored))
+            });
+            present.insert(*factor, pixels);
+        }
+    }
+    if incomplete > 0 {
+        notes.push(format!(
+            "{incomplete} incomplete pyramid levels are not used"
+        ));
     }
 
     // The canvas and the scenes, from each image's finest subblocks.
@@ -361,6 +446,12 @@ pub(super) fn build(entries: &[Entry]) -> Result<Layout> {
     );
     let origin = (x0, y0);
     let size = ((x1 - x0) as u64, (y1 - y0) as u64);
+    let hidden = overlapping_scenes(&scenes);
+    if hidden > 0 {
+        notes.push(format!(
+            "{hidden} scenes lie mostly on others (positions as stored); later scenes are on top"
+        ));
+    }
 
     let shortest = size.0.min(size.1);
     let levels: Vec<u32> = LevelChoice::new(&factors)
@@ -582,6 +673,57 @@ mod tests {
         entries.push(entry((2000, 8192, 8192), (0, 4096, 4096), 0, 2, Some(0)));
         let layout = build(&entries).unwrap();
         assert_eq!(layout.levels, vec![1, 2]);
+    }
+
+    #[test]
+    fn scenes_on_top_of_each_other_are_noted() {
+        // Two scenes at the same place (positions stored relative to each
+        // scene): the second hides the first.
+        let first = entry((0, 100, 100), (0, 100, 100), 0, 0, None);
+        let second = entry((10, 100, 100), (10, 100, 100), 0, 1, None);
+        let far = entry((500, 100, 100), (0, 100, 100), 0, 2, None);
+        let layout = build(&[first, second, far]).unwrap();
+        assert_eq!(layout.notes.len(), 1);
+        assert!(layout.notes[0].contains("1 scenes"), "{:?}", layout.notes);
+        assert_eq!(layout.size, (600, 110));
+    }
+
+    #[test]
+    fn incomplete_pyramid_levels_are_left_out() {
+        let tile = |x: i64, k: u32| entry((x, 400, 400 / k), (0, 400, 400 / k), 0, 0, None);
+        // Two tiles; the 1/2 level shows only the first, 1/4 shows both.
+        let entries = vec![
+            tile(0, 1),
+            tile(600, 1),
+            tile(0, 2),
+            tile(0, 4),
+            tile(600, 4),
+        ];
+        let layout = build(&entries).unwrap();
+        assert_eq!(layout.levels, vec![1, 4], "1/2 is not shown");
+        assert_eq!(
+            layout.notes,
+            vec!["1 incomplete pyramid levels are not used"]
+        );
+        // Complete, both levels are there.
+        let mut entries = entries;
+        entries.push(tile(600, 2));
+        let layout = build(&entries).unwrap();
+        assert_eq!(layout.levels, vec![1, 2, 4]);
+        assert!(layout.notes.is_empty());
+    }
+
+    #[test]
+    fn conflicting_other_dimensions_leave_something() {
+        // H 0 with B 1, H 1 with B 0: the first of each separately would
+        // leave nothing.
+        let mut first = entry((0, 10, 10), (0, 10, 10), 0, 0, None);
+        first.other = vec![(*b"B\0\0\0", 1), (*b"H\0\0\0", 0)];
+        let mut second = first.clone();
+        second.other = vec![(*b"B\0\0\0", 0), (*b"H\0\0\0", 1)];
+        let layout = build(&[first, second]).unwrap();
+        assert_eq!(layout.blocks.len(), 1);
+        assert!(!layout.notes.is_empty());
     }
 
     #[test]

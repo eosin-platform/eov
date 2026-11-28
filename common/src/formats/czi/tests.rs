@@ -1357,7 +1357,12 @@ fn mutated_files_never_panic() {
     };
     let path = dir.path().join("mutated.czi");
     let mut opened = 0u32;
-    for round in 0..400u32 {
+    // `EOV_CZI_FUZZ=100000` runs longer.
+    let rounds: u32 = std::env::var("EOV_CZI_FUZZ")
+        .ok()
+        .and_then(|rounds| rounds.parse().ok())
+        .unwrap_or(400);
+    for round in 0..rounds {
         let mut bytes = seeds[(round % 3) as usize].clone();
         let edits = 1 + next() % 6;
         for _ in 0..edits {
@@ -1423,7 +1428,10 @@ fn mutated_files_never_panic() {
             let _ = slide.reader.read_associated_image(&image.name);
         }
     }
-    assert!(opened > 20, "only {opened} mutated files opened");
+    assert!(
+        opened > rounds / 20,
+        "only {opened} of {rounds} mutated files opened"
+    );
 }
 
 /// Set `EOV_CZI_SAMPLES` to a directory of CZI files to look at what the
@@ -1526,7 +1534,7 @@ fn inspect(path: &std::path::Path) -> Result<Parsed> {
     let file = PositionalFile::open(path)?;
     let container = Container::whole(&file);
     let header = zisraw::file_header(&container)?;
-    let mut entries = zisraw::directory(&container, &header)?;
+    let mut entries = zisraw::directory(&container, &header, zisraw::MAX_ENTRIES)?;
     for entry in &mut entries {
         if entry.compression == 4 {
             entry.compression = 0;
@@ -1558,6 +1566,154 @@ fn save(path: &std::path::Path, image: &crate::imaging::RgbaImageData) {
         image::ExtendedColorType::Rgba8,
     )
     .unwrap();
+}
+
+/// A picture-like fluorescence slide to look at: three channels of cells,
+/// three focal planes (sharpest in the middle), a 2 × 2 mosaic of
+/// overlapping tiles and a pyramid to 1/4, zstd1 compressed.
+fn cells() -> Vec<u8> {
+    let cells: Vec<(f64, f64, f64)> = {
+        let mut seed = 12345u64;
+        let mut next = move || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) as f64 / f64::from(u32::MAX >> 1)
+        };
+        (0..60)
+            .map(|_| (next() * 1000.0, next() * 700.0, 14.0 + next() * 18.0))
+            .collect()
+    };
+    let value = move |c: i32, z: i32, x: f64, y: f64| -> u16 {
+        let focus = 1.0 + f64::from((z - 1).abs()) * 0.6;
+        let mut v = 0.0;
+        for (i, (cx, cy, radius)) in cells.iter().enumerate() {
+            let d2 = (x - cx).powi(2) + (y - cy).powi(2);
+            let r = radius * focus;
+            match c {
+                // Nuclei: every cell.
+                0 => v += 9000.0 / focus * (-d2 / (2.0 * r * r * 0.35)).exp(),
+                // Cytoplasm rings: every second cell.
+                1 if i % 2 == 0 => {
+                    let d = d2.sqrt();
+                    v += 5000.0 / focus * (-(d - r).powi(2) / (2.0 * 25.0 * focus)).exp();
+                }
+                // Spots: every third cell, off-centre.
+                2 if i % 3 == 0 => {
+                    let d = ((x - cx - 8.0).powi(2) + (y - cy + 8.0).powi(2)).sqrt();
+                    v += 8000.0 / focus * (-d * d / (2.0 * 9.0 * focus)).exp();
+                }
+                _ => {}
+            }
+        }
+        // Background with noise-like texture.
+        let texture = ((x * 12.9898 + y * 78.233).sin() * 43758.5453)
+            .fract()
+            .abs();
+        (v + 120.0 + 60.0 * texture).clamp(0.0, 65535.0) as u16
+    };
+    let mut subs = Vec::new();
+    for c in 0..3i32 {
+        for z in 0..3i32 {
+            let mut blocks: Vec<(AxisSpec, AxisSpec, Option<i32>)> = Vec::new();
+            for (ty, y) in [0i64, 340].into_iter().enumerate() {
+                for (tx, x) in [0i64, 500].into_iter().enumerate() {
+                    blocks.push(((x, 552, 552), (y, 380, 380), Some((ty * 2 + tx) as i32)));
+                }
+            }
+            for k in [2u32, 4] {
+                blocks.push(((0, 1052, 1052 / k), (0, 720, 720 / k), None));
+            }
+            for (x, y, index) in blocks {
+                let pixels = grey16(x.2, y.2, |i, j| {
+                    value(
+                        c,
+                        z,
+                        (x.0 + i64::from(i) * i64::from(x.1) / i64::from(x.2)) as f64,
+                        (y.0 + i64::from(j) * i64::from(y.1) / i64::from(y.2)) as f64,
+                    )
+                });
+                let mut sub = Sub::new(
+                    1,
+                    6,
+                    (x.0 as i32, x.1 as i32, x.2 as i32),
+                    (y.0 as i32, y.1 as i32, y.2 as i32),
+                    zstd1_hilo(&pixels),
+                )
+                .dim("C", c)
+                .dim("Z", z)
+                .dim("S", 0);
+                if let Some(index) = index {
+                    sub = sub.dim("M", index);
+                }
+                subs.push(sub);
+            }
+        }
+    }
+    build(
+        &subs,
+        r##"<ImageDocument><Metadata><Information><Image>
+              <SizeX>1052</SizeX><SizeY>720</SizeY><ComponentBitCount>14</ComponentBitCount>
+              <Dimensions><Channels>
+                <Channel Id="Channel:0" Name="DAPI"><Color>#FF0000FF</Color><EmissionWavelength>465</EmissionWavelength></Channel>
+                <Channel Id="Channel:1" Name="FITC"><Color>#FF00FF00</Color><EmissionWavelength>520</EmissionWavelength></Channel>
+                <Channel Id="Channel:2" Name="Cy5"><Color>#FFFF0000</Color><EmissionWavelength>670</EmissionWavelength></Channel>
+              </Channels></Dimensions>
+            </Image></Information>
+            <Scaling><Items>
+              <Distance Id="X"><Value>6.5E-07</Value></Distance>
+              <Distance Id="Y"><Value>6.5E-07</Value></Distance>
+            </Items></Scaling></Metadata></ImageDocument>"##,
+        &[],
+    )
+}
+
+/// Renders the synthetic picture to `EOV_CZI_OUT` to look at (composite
+/// overview at several levels, channels one by one, two focal planes).
+#[test]
+#[ignore]
+fn render_synthetic() {
+    let Some(out) = std::env::var_os("EOV_CZI_OUT").map(PathBuf::from) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = write(&dir, "cells.czi", &cells());
+    let wsi = WsiFile::open(&path).unwrap();
+    println!("{:?}", wsi.properties());
+    for channel in wsi.channels().unwrap().channels.iter() {
+        println!("{} {:?}", channel.name, channel.stats);
+    }
+    let render = |wsi: &WsiFile, level: u32| -> crate::imaging::RgbaImageData {
+        let info = wsi.level(level).unwrap().clone();
+        let pixels = wsi
+            .read_region(0, 0, level, info.width as u32, info.height as u32)
+            .unwrap();
+        crate::imaging::RgbaImageData {
+            width: info.width as usize,
+            height: info.height as usize,
+            pixels,
+        }
+    };
+    for level in 0..wsi.level_count() {
+        save(
+            &out.join(format!("cells-level{level}.png")),
+            &render(&wsi, level),
+        );
+    }
+    for z in [0, 1, 2] {
+        wsi.set_focal_plane(z).unwrap();
+        save(&out.join(format!("cells-plane{z}.png")), &render(&wsi, 0));
+    }
+    wsi.set_focal_plane(1).unwrap();
+    for channel in 0..3 {
+        let mut display = wsi.default_channel_display().unwrap();
+        for (index, settings) in display.channels.iter_mut().enumerate() {
+            settings.visible = index == channel;
+        }
+        wsi.set_channel_display(display).unwrap();
+        save(
+            &out.join(format!("cells-channel{channel}.png")),
+            &render(&wsi, 0),
+        );
+    }
 }
 
 #[test]

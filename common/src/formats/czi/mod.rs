@@ -143,7 +143,7 @@ impl Parsed {
                 header.file_part
             )));
         }
-        let entries = zisraw::directory(&container, &header)?;
+        let entries = zisraw::directory(&container, &header, zisraw::MAX_ENTRIES)?;
         let layout = layout::build(&entries)?;
         drop(entries);
         for note in &layout.notes {

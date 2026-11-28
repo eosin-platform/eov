@@ -383,16 +383,29 @@ fn directory_info(container: &Container, header: &FileHeader) -> Result<Director
             "the subblock directory lists {count} subblocks in {bytes} bytes"
         )));
     }
+    // No entry is longer than this, so more bytes need not be read.
+    let most = (count as u64) * (ENTRY_BYTES + MAX_DIMENSIONS * DIMENSION_BYTES) as u64;
     Ok(DirectoryInfo {
         entries_at,
-        bytes: bytes.min(MAX_DIRECTORY_BYTES),
+        bytes: bytes.min(most).min(MAX_DIRECTORY_BYTES),
         count,
     })
 }
 
-/// Reads every entry of the subblock directory.
-pub(super) fn directory(container: &Container, header: &FileHeader) -> Result<Vec<Entry>> {
+/// Reads every entry of the subblock directory, of which there may be at
+/// most `max_entries`.
+pub(super) fn directory(
+    container: &Container,
+    header: &FileHeader,
+    max_entries: usize,
+) -> Result<Vec<Entry>> {
     let info = directory_info(container, header)?;
+    if info.count > max_entries {
+        return Err(Error::InvalidFormat(format!(
+            "the subblock directory lists {} subblocks (at most {max_entries})",
+            info.count
+        )));
+    }
     let data = container.read(info.entries_at, info.bytes)?;
     let mut cursor = Cursor { data: &data, at: 0 };
     let mut entries = Vec::new();

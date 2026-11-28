@@ -17,6 +17,9 @@ use tracing::debug;
 /// Largest attachment read.
 const MAX_ATTACHMENT_BYTES: u64 = 256 << 20;
 
+/// Most subblocks of an embedded CZI (a label or preview has one).
+const MAX_EMBEDDED_ENTRIES: usize = 4096;
+
 /// Most pixels of a subblock of an embedded CZI (decoded, its values take
 /// 8 bytes each when grey).
 const MAX_EMBEDDED_PIXELS: u64 = 1 << 26;
@@ -213,7 +216,7 @@ impl Embedded {
     fn read(file: &PositionalFile, attachment: &Attachment) -> Result<Self> {
         let container = Self::container(file, attachment);
         let header = zisraw::file_header(&container)?;
-        let entries = zisraw::directory(&container, &header)?;
+        let entries = zisraw::directory(&container, &header, MAX_EMBEDDED_ENTRIES)?;
         let usable: Vec<(usize, Entry, u32)> = entries
             .into_iter()
             .enumerate()
