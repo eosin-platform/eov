@@ -10,6 +10,7 @@ import os
 import plistlib
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -33,6 +34,12 @@ SEMVER_RE = re.compile(
 )
 STABLE_VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+GIT_OBJECT_RE = re.compile(r"^[0-9a-f]{40}$")
+GITHUB_API = "https://api.github.com"
+# The official plugins' release key(s) (minisign .pub format, one or more
+# keys): eov's catalog only takes plugin releases whose release.toml is
+# signed with one of them.
+PLUGIN_KEYS_FILE = "eov-plugin-release.pub"
 README_URL_RE = re.compile(
     r"https://github\.com/eosin-platform/eov/releases/(?:download|tag)/[^\s)]+"
 )
@@ -196,13 +203,6 @@ def _parse_semver(version: str) -> _SemVer:
             for identifier in prerelease.split(".")
         )
     return _SemVer(major, minor, patch, identifiers)
-
-
-def _stable_version(version: str) -> _SemVer:
-    parsed = _parse_semver(version)
-    if parsed.prerelease:
-        raise ReleaseError(f"stable version required: {version!r}")
-    return parsed
 
 
 @dataclass(frozen=True)
@@ -519,131 +519,6 @@ def requirement_is_bounded(requirement: str) -> bool:
     return any(cmp.op in {"=", "<", "<=", "~", "^", "*"} for cmp in parse_requirement(requirement))
 
 
-def select_compatible_plugin_release(
-    eov_version: str, candidates: list[tuple[str, str]]
-) -> str:
-    """Return the newest stable candidate whose environment accepts EOV."""
-
-    _parse_semver(eov_version)
-    compatible: list[tuple[_SemVer, str]] = []
-    for version, environment in candidates:
-        parsed = _stable_version(version.removeprefix("v"))
-        if host_compatible(environment, eov_version):
-            compatible.append((parsed, version.removeprefix("v")))
-    if not compatible:
-        raise ReleaseError(
-            f"no stable plugin release is compatible with EOV {eov_version}"
-        )
-    compatible.sort(reverse=True)
-    return compatible[0][1]
-
-
-def _github_json(url: str) -> object:
-    headers = {
-        "User-Agent": "eov-release-infrastructure",
-        "Accept": "application/vnd.github+json",
-    }
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            if response.status != 200:
-                raise ReleaseError(
-                    f"GitHub API returned HTTP {response.status} for {url}"
-                )
-            return json.loads(response.read())
-    except (OSError, urllib.error.URLError, json.JSONDecodeError) as error:
-        raise ReleaseError(
-            f"could not read GitHub API response {url}: {error}"
-        ) from error
-
-
-def published_plugin_candidates(repository: str) -> list[tuple[str, str]]:
-    """Read stable plugin release manifests in descending release order."""
-
-    releases: list[object] = []
-    for page in range(1, 101):
-        page_value = _github_json(
-            f"https://api.github.com/repos/{repository}/releases?per_page=100&page={page}"
-        )
-        if not isinstance(page_value, list):
-            raise ReleaseError(
-                f"GitHub releases response for {repository} is not a list"
-            )
-        releases.extend(page_value)
-        if len(page_value) < 100:
-            break
-    candidates: list[tuple[str, str]] = []
-    for release in releases:
-        if (
-            not isinstance(release, dict)
-            or release.get("draft")
-            or release.get("prerelease")
-        ):
-            continue
-        tag = release.get("tag_name")
-        if not isinstance(tag, str):
-            continue
-        version = tag.removeprefix("v")
-        try:
-            validate_version(version, stable_only=True)
-        except ReleaseError:
-            continue
-        manifest_url = (
-            f"https://github.com/{repository}/releases/download/{tag}/release.toml"
-        )
-        try:
-            request = urllib.request.Request(
-                manifest_url,
-                headers={
-                    "User-Agent": "eov-release-infrastructure",
-                    "Accept": "text/plain",
-                },
-            )
-            with urllib.request.urlopen(request, timeout=60) as response:
-                data = tomllib.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as error:
-            if error.code == 404:
-                continue
-            raise ReleaseError(
-                f"could not read plugin release manifest {manifest_url}: {error}"
-            ) from error
-        except (
-            OSError,
-            urllib.error.URLError,
-            UnicodeDecodeError,
-            tomllib.TOMLDecodeError,
-        ) as error:
-            raise ReleaseError(
-                f"could not read plugin release manifest {manifest_url}: {error}"
-            ) from error
-        plugin_data = data.get("plugin")
-        manifest_version = (
-            plugin_data.get("version")
-            if isinstance(plugin_data, dict)
-            else _first_artifact_version(data)
-        )
-        if manifest_version != version:
-            raise ReleaseError(
-                f"plugin release {tag} declares version {manifest_version!r}, expected {version!r}"
-            )
-        environment = None
-        if isinstance(plugin_data, dict) and isinstance(
-            plugin_data.get("environment"), str
-        ):
-            environment = plugin_data["environment"]
-        if environment is None:
-            environment = _first_artifact_environment(data)
-        if not isinstance(environment, str):
-            raise ReleaseError(
-                f"plugin release {tag} has no EOV environment requirement"
-            )
-        candidates.append((version, environment))
-    return candidates
-
-
 def _first_artifact_environment(data: dict[str, object]) -> str | None:
     def visit(value: object) -> str | None:
         if isinstance(value, dict):
@@ -660,31 +535,273 @@ def _first_artifact_environment(data: dict[str, object]) -> str | None:
     return visit(platform)
 
 
-def _first_artifact_version(data: dict[str, object]) -> str | None:
-    def visit(value: object) -> str | None:
-        if isinstance(value, dict):
-            version = value.get("version")
-            if isinstance(version, str) and "sha256" in value and "url" in value:
-                return version
-            for child in value.values():
-                found = visit(child)
-                if found is not None:
-                    return found
-        return None
+def _github_json(url: str, *, allow_missing: bool = False) -> object:
+    """GET a GitHub API URL; None for HTTP 404 when `allow_missing`."""
 
-    return visit(data.get("platform"))
+    headers = {
+        "User-Agent": "eov-release-infrastructure",
+        "Accept": "application/vnd.github+json",
+    }
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            if response.status != 200:
+                raise ReleaseError(
+                    f"GitHub API returned HTTP {response.status} for {url}"
+                )
+            return json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        if allow_missing and error.code == 404:
+            return None
+        raise ReleaseError(
+            f"could not read GitHub API response {url}: {error}"
+        ) from error
+    except (OSError, urllib.error.URLError, json.JSONDecodeError) as error:
+        raise ReleaseError(
+            f"could not read GitHub API response {url}: {error}"
+        ) from error
+
+
+def _download_text(url: str, *, allow_missing: bool = False) -> str | None:
+    """The text at `url`; None for HTTP 404 when `allow_missing`."""
+
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "eov-release-infrastructure", "Accept": "text/plain"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.read().decode("utf-8")
+    except urllib.error.HTTPError as error:
+        if allow_missing and error.code == 404:
+            return None
+        raise ReleaseError(f"could not download {url}: {error}") from error
+    except (OSError, urllib.error.URLError, UnicodeDecodeError) as error:
+        raise ReleaseError(f"could not download {url}: {error}") from error
+
+
+def check_plugin_signature(
+    data: bytes,
+    signature: str | None,
+    keys_file: Path,
+    repository_url: str,
+    version: str,
+    label: str,
+) -> str:
+    """Require release.toml.minisig to sign `data` with a trusted plugin key
+    for exactly this plugin release; returns the key id."""
+
+    if signature is None:
+        raise ReleaseError(
+            f"{label} has no release.toml.minisig: eov's catalog only takes "
+            "plugin releases signed with the official plugin key"
+        )
+    if not keys_file.is_file():
+        raise ReleaseError(
+            f"{keys_file} does not exist: eov's catalog only takes plugin releases "
+            f"signed with a key listed there (docs/releasing.md, Signing)"
+        )
+    try:
+        import release_signing
+    except (ImportError, SystemExit) as error:
+        raise ReleaseError(f"checking plugin signatures needs release_signing.py: {error}") from error
+    try:
+        key, comment = release_signing.verify_with_any(
+            release_signing.read_public_keys(keys_file), data, signature, str(keys_file)
+        )
+    except (release_signing.SigningError, OSError) as error:
+        raise ReleaseError(f"{label}: {error}") from error
+    fields = release_signing.trusted_comment_fields(comment)
+    for name, expected in (
+        ("file", "release.toml"),
+        ("kind", "plugin"),
+        ("version", version),
+        ("repository", repository_url),
+    ):
+        if fields.get(name) != expected:
+            raise ReleaseError(
+                f"{label} is signed for {name} {fields.get(name)!r}, not {expected!r}"
+            )
+    return release_signing.key_id_hex(key.key_id)
+
+
+def _git(repository: Path, *args: str) -> str:
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(repository), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError as error:
+        raise ReleaseError(
+            f"git {' '.join(args)} failed in {repository}: {error.stderr.strip()}"
+        ) from error
+    except OSError as error:
+        raise ReleaseError(f"could not run git: {error}") from error
+    return result.stdout.strip()
+
+
+def validate_git_object(value: object, description: str) -> str:
+    if not isinstance(value, str) or GIT_OBJECT_RE.fullmatch(value) is None:
+        raise ReleaseError(f"{description} is not a full git object id: {value!r}")
+    return value
+
+
+def plugin_api_tree(root: Path) -> str:
+    """The git tree of plugin_api in the eov commit checked out at `root`.
+
+    Plugins compile against this directory alone, so a plugin release built
+    against the same tree was built against the same plugin API source.
+    """
+
+    return validate_git_object(
+        _git(root, "rev-parse", "HEAD:plugin_api"), "eov's plugin_api tree"
+    )
+
+
+def gitlinked_plugin(root: Path, plugin_id: str) -> tuple[str, str]:
+    """The commit eov's tree pins plugins/<id> to, and its plugin version."""
+
+    path = f"plugins/{plugin_id}"
+    entry = _git(root, "ls-tree", "HEAD", "--", path)
+    metadata, _, name = entry.partition("\t")
+    fields = metadata.split()
+    if name != path or len(fields) != 3 or fields[:2] != ["160000", "commit"]:
+        raise ReleaseError(f"{path} is not a submodule in eov's tree")
+    commit = validate_git_object(fields[2], f"the {path} gitlink")
+    plugin_root = root / path
+    if not (plugin_root / ".git").exists():
+        raise ReleaseError(
+            f"{path} is not checked out; run: git submodule update --init {path}"
+        )
+    text = _git(plugin_root, "show", f"{commit}:plugin.toml")
+    try:
+        version = tomllib.loads(text).get("version")
+    except tomllib.TOMLDecodeError as error:
+        raise ReleaseError(f"{path}/plugin.toml at {commit} is invalid: {error}") from error
+    if not isinstance(version, str):
+        raise ReleaseError(f"{path}/plugin.toml at {commit} has no version")
+    try:
+        validate_version(version, stable_only=True)
+    except ReleaseError as error:
+        raise ReleaseError(
+            f"{path}/plugin.toml at {commit} has version {version!r}; "
+            "the catalog only takes stable plugin releases"
+        ) from error
+    return commit, version
+
+
+def release_tag_commit(repository: str, tag: str) -> str | None:
+    """The commit a tag of the GitHub repository `owner/name` points at."""
+
+    value = _github_json(
+        f"{GITHUB_API}/repos/{repository}/git/ref/tags/{tag}", allow_missing=True
+    )
+    if value is None:
+        return None
+    for _ in range(8):
+        target = value.get("object") if isinstance(value, dict) else None
+        if not isinstance(target, dict):
+            raise ReleaseError(f"unexpected GitHub response for {repository} tag {tag}")
+        sha = validate_git_object(target.get("sha"), f"{repository} tag {tag}")
+        if target.get("type") == "commit":
+            return sha
+        if target.get("type") != "tag":
+            raise ReleaseError(f"{repository} tag {tag} does not point at a commit")
+        value = _github_json(f"{GITHUB_API}/repos/{repository}/git/tags/{sha}")
+    raise ReleaseError(f"{repository} tag {tag} is nested too deeply")
+
+
+def resolve_catalog_plugin(
+    root: Path,
+    plugin_id: str,
+    repository: str,
+    eov_version: str,
+    api_tree: str,
+    keys_file: Path,
+) -> PluginRelease:
+    """The published release of the plugin commit eov's tree pins.
+
+    It must be the release cut from exactly that commit, published as an
+    immutable stable release, signed with a trusted plugin key, and built
+    against eov's plugin_api tree. Otherwise eov's release fails rather than
+    bundling another plugin release.
+    """
+
+    commit, version = gitlinked_plugin(root, plugin_id)
+    tag = f"v{version}"
+    release = _github_json(
+        f"{GITHUB_API}/repos/{repository}/releases/tags/{tag}", allow_missing=True
+    )
+    if release is None:
+        raise ReleaseError(
+            f"{repository} has no published release {tag}, the version of "
+            f"plugins/{plugin_id} (commit {commit}): release that commit and wait "
+            "until its release is published before releasing eov"
+        )
+    if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+        raise ReleaseError(f"{repository} release {tag} is not a published stable release")
+    # Immutable: its assets and tag can no longer change, so what is checked
+    # here is what the catalog pins.
+    if release.get("immutable") is not True:
+        raise ReleaseError(
+            f"{repository} release {tag} is not immutable: it was published while "
+            "release immutability was off; publish it again with immutability on"
+        )
+    tag_commit = release_tag_commit(repository, tag)
+    if tag_commit != commit:
+        raise ReleaseError(
+            f"{repository} tag {tag} points at {tag_commit}, but eov's tree pins "
+            f"plugins/{plugin_id} to {commit}"
+        )
+    base = f"https://github.com/{repository}/releases/download/{tag}"
+    text = _download_text(f"{base}/release.toml")
+    signature = _download_text(f"{base}/release.toml.minisig", allow_missing=True)
+    label = f"{repository} {tag} release.toml"
+    check_plugin_signature(
+        text.encode("utf-8"),
+        signature,
+        keys_file,
+        f"https://github.com/{repository}",
+        version,
+        label,
+    )
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ReleaseError(f"{label} is invalid: {error}") from error
+    return check_plugin_release(
+        data,
+        label,
+        plugin_id,
+        f"https://github.com/{repository}",
+        version,
+        eov_version,
+        source_commit=commit,
+        plugin_api_tree=api_tree,
+    )
 
 
 def command_resolve_plugin_versions(args: argparse.Namespace) -> None:
     eov_version = validate_version(args.eov_version)
+    api_tree = plugin_api_tree(args.root)
+    keys_file = args.plugin_keys or args.root / PLUGIN_KEYS_FILE
     for value in args.plugin:
         name, separator, repository = value.partition("=")
         if not separator or not name or not repository:
             raise ReleaseError(f"plugin must be NAME=OWNER/REPOSITORY: {value!r}")
-        selected = select_compatible_plugin_release(
-            eov_version, published_plugin_candidates(repository)
+        if name not in PLUGIN_METADATA or (
+            PLUGIN_METADATA[name][0] != f"https://github.com/{repository}"
+        ):
+            raise ReleaseError(f"{value!r} is not an official catalog plugin")
+        release = resolve_catalog_plugin(
+            args.root, name, repository, eov_version, api_tree, keys_file
         )
-        print(f"{name}={selected}")
+        print(f"{name}={release.version}")
 
 
 def validate_sha256(value: str, description: str) -> str:
@@ -915,6 +1032,37 @@ def validate_plugin_source(root: Path, requested_version: str) -> None:
 
 
 @dataclass(frozen=True)
+class PluginSource:
+    """What a plugin release was built from: the [source] table of its
+    release.toml. eov checks it against the commit it is releasing."""
+
+    commit: str
+    eov_ref: str
+    eov_commit: str
+    plugin_api_tree: str
+
+
+def read_plugin_source(data: dict[str, object], label: str) -> PluginSource:
+    source = data.get("source")
+    if not isinstance(source, dict):
+        raise ReleaseError(
+            f"{label} has no [source] table, so nothing records the plugin_api "
+            "it was built against; release the plugin again"
+        )
+    eov_ref = source.get("eov_ref")
+    if not isinstance(eov_ref, str) or not eov_ref:
+        raise ReleaseError(f"{label} [source] has no eov_ref")
+    return PluginSource(
+        validate_git_object(source.get("commit"), f"{label} [source].commit"),
+        eov_ref,
+        validate_git_object(source.get("eov_commit"), f"{label} [source].eov_commit"),
+        validate_git_object(
+            source.get("plugin_api_tree"), f"{label} [source].plugin_api_tree"
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class PluginRelease:
     """An official plugin release, read from its published release.toml."""
 
@@ -922,26 +1070,79 @@ class PluginRelease:
     environment: str
     release_tag: str
     artifacts: dict[str, dict[str, str]]
+    source: PluginSource
 
 
 def read_plugin_release(
-    path: Path, plugin_id: str, repository: str, version: str, eov_version: str
+    path: Path,
+    plugin_id: str,
+    repository: str,
+    version: str,
+    eov_version: str,
+    *,
+    source_commit: str,
+    plugin_api_tree: str,
+    keys_file: Path,
 ) -> PluginRelease:
     """Read and validate an official plugin's release.toml for the catalog.
 
     The catalog pins every per-platform artifact's SHA-256, so the eov release
     (which is signed) vouches for the plugin bytes, not just their version.
+    The release.toml must be signed with a trusted plugin key
+    (`<path>.minisig`, next to it).
     """
 
-    data = read_toml(path)
+    try:
+        data_bytes = path.read_bytes()
+        signature_path = path.with_name(f"{path.name}.minisig")
+        signature = (
+            signature_path.read_text(encoding="utf-8") if signature_path.is_file() else None
+        )
+    except OSError as error:
+        raise ReleaseError(f"could not read {path}: {error}") from error
+    check_plugin_signature(data_bytes, signature, keys_file, repository, version, str(path))
+    try:
+        data = tomllib.loads(data_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise ReleaseError(f"could not read TOML file {path}: {error}") from error
+    return check_plugin_release(
+        data,
+        str(path),
+        plugin_id,
+        repository,
+        version,
+        eov_version,
+        source_commit=source_commit,
+        plugin_api_tree=plugin_api_tree,
+    )
+
+
+def check_plugin_release(
+    data: dict[str, object],
+    label: str,
+    plugin_id: str,
+    repository: str,
+    version: str,
+    eov_version: str,
+    *,
+    source_commit: str,
+    plugin_api_tree: str,
+) -> PluginRelease:
+    """Validate a plugin release.toml for the catalog of `eov_version`.
+
+    The release must have been built from `source_commit` (the commit eov's
+    tree pins plugins/<id> to) against `plugin_api_tree` (eov's plugin_api
+    in the commit being released).
+    """
+
     plugin = data.get("plugin")
     plugin = plugin if isinstance(plugin, dict) else {}
     declared_id = plugin.get("id")
     if declared_id is not None and declared_id != plugin_id:
-        raise ReleaseError(f"{path} declares plugin {declared_id!r}, expected {plugin_id!r}")
+        raise ReleaseError(f"{label} declares plugin {declared_id!r}, expected {plugin_id!r}")
     environment = plugin.get("environment") or _first_artifact_environment(data)
     if not isinstance(environment, str):
-        raise ReleaseError(f"{path} has no EOV environment requirement")
+        raise ReleaseError(f"{label} has no EOV environment requirement")
     if not requirement_is_bounded(environment):
         raise ReleaseError(
             f"plugin {plugin_id} {version} declares the open-ended requirement {environment!r}; "
@@ -960,25 +1161,38 @@ def read_plugin_release(
         except ReleaseError:
             continue
         if entry.get("version") != version:
-            raise ReleaseError(f"{path} [{section}] is not version {version}")
+            raise ReleaseError(f"{label} [{section}] is not version {version}")
         sha256 = entry.get("sha256")
         url = entry.get("url")
         if not isinstance(sha256, str) or not isinstance(url, str):
-            raise ReleaseError(f"{path} [{section}] is missing sha256 or url")
-        validate_sha256(sha256, f"{path} [{section}].sha256")
+            raise ReleaseError(f"{label} [{section}] is missing sha256 or url")
+        validate_sha256(sha256, f"{label} [{section}].sha256")
         prefix = f"{repository}/releases/download/"
         if not url.startswith(prefix):
-            raise ReleaseError(f"{path} [{section}] URL does not belong to {repository}")
+            raise ReleaseError(f"{label} [{section}] URL does not belong to {repository}")
         tag, _, file_name = url[len(prefix) :].rpartition("/")
         if not tag or not file_name:
-            raise ReleaseError(f"{path} [{section}] URL is not a release asset URL")
+            raise ReleaseError(f"{label} [{section}] URL is not a release asset URL")
         tags.add(tag)
         artifacts[section] = {"sha256": sha256.lower(), "url": url}
     if not artifacts:
-        raise ReleaseError(f"{path} lists no per-platform plugin artifacts")
+        raise ReleaseError(f"{label} lists no per-platform plugin artifacts")
     if len(tags) != 1:
-        raise ReleaseError(f"{path} artifacts point at several releases: {sorted(tags)}")
-    return PluginRelease(version, environment, tags.pop(), artifacts)
+        raise ReleaseError(f"{label} artifacts point at several releases: {sorted(tags)}")
+    source = read_plugin_source(data, label)
+    if source.commit != source_commit:
+        raise ReleaseError(
+            f"plugin {plugin_id} {version} was built from commit {source.commit}, "
+            f"but eov's tree pins plugins/{plugin_id} to {source_commit}"
+        )
+    if source.plugin_api_tree != plugin_api_tree:
+        raise ReleaseError(
+            f"plugin {plugin_id} {version} was built against plugin_api tree "
+            f"{source.plugin_api_tree} (eov {source.eov_ref}, commit {source.eov_commit}), "
+            f"but this eov commit's plugin_api tree is {plugin_api_tree}; release the "
+            "plugin again against this eov commit"
+        )
+    return PluginRelease(version, environment, tags.pop(), artifacts, source)
 
 
 def render_manifest(
@@ -992,6 +1206,7 @@ def render_manifest(
     official_metadata: dict[str, tuple[str, str, str]] | None = None,
     plugin_releases: dict[str, PluginRelease] | None = None,
     signed: bool = False,
+    plugin_source: PluginSource | None = None,
 ) -> str:
     lines: list[str] = []
     kind = "eov" if plugin_versions is not None else "plugin"
@@ -1023,6 +1238,17 @@ def render_manifest(
         if environment is not None:
             lines.append(f"environment = {json.dumps(environment)}")
         lines.append("")
+    if plugin_source is not None:
+        lines.extend(
+            (
+                "[source]",
+                f"commit = {json.dumps(plugin_source.commit)}",
+                f"eov_ref = {json.dumps(plugin_source.eov_ref)}",
+                f"eov_commit = {json.dumps(plugin_source.eov_commit)}",
+                f"plugin_api_tree = {json.dumps(plugin_source.plugin_api_tree)}",
+                "",
+            )
+        )
     for spec in specs:
         digest = hashlib.sha256(staged[spec.filename].read_bytes()).hexdigest()
         lines.extend(
@@ -1285,20 +1511,46 @@ def command_manifest(args: argparse.Namespace) -> None:
 
     staged = stage_artifacts(args.artifacts_dir, args.staging_dir, specs)
     plugin_versions = parse_plugin_versions(args.plugin_version)
-    plugin_releases: dict[str, PluginRelease] = {}
+    plugin_manifests: dict[str, Path] = {}
     for value in args.plugin_manifest:
         name, separator, path = value.partition("=")
         if not separator or name not in plugin_versions:
             raise ReleaseError(
                 f"--plugin-manifest must be NAME=PATH for a --plugin-version plugin: {value!r}"
             )
-        plugin_releases[name] = read_plugin_release(
-            Path(path),
-            name,
-            (official_metadata or PLUGIN_METADATA)[name][0],
-            plugin_versions[name],
-            version,
-        )
+        plugin_manifests[name] = Path(path)
+    plugin_releases: dict[str, PluginRelease] = {}
+    if args.kind == "eov":
+        # Every catalog entry pins its plugin's hashes, and comes from the
+        # release of the commit eov's tree pins, built against this commit's
+        # plugin_api.
+        missing = sorted(set(plugin_versions) - set(plugin_manifests))
+        if missing:
+            raise ReleaseError(
+                f"no --plugin-manifest for {', '.join(missing)}: every catalog "
+                "plugin must come with its release.toml"
+            )
+        api_tree = plugin_api_tree(args.root)
+        keys_file = args.plugin_keys or args.root / PLUGIN_KEYS_FILE
+        for name, path in plugin_manifests.items():
+            commit, gitlinked_version = gitlinked_plugin(args.root, name)
+            if gitlinked_version != plugin_versions[name]:
+                raise ReleaseError(
+                    f"--plugin-version {name}={plugin_versions[name]} is not the "
+                    f"version at plugins/{name} ({gitlinked_version})"
+                )
+            plugin_releases[name] = read_plugin_release(
+                path,
+                name,
+                (official_metadata or PLUGIN_METADATA)[name][0],
+                plugin_versions[name],
+                version,
+                source_commit=commit,
+                plugin_api_tree=api_tree,
+                keys_file=keys_file,
+            )
+    elif plugin_manifests:
+        raise ReleaseError("--plugin-manifest only applies to eov releases")
     content = render_manifest(
         version,
         args.repository,
@@ -1755,7 +2007,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--plugin-manifest",
         action="append",
         default=[],
-        help="NAME=PATH of the plugin's published release.toml; pins its per-platform hashes",
+        help=(
+            "NAME=PATH of the plugin's published release.toml, with its signature at "
+            "PATH.minisig; pins its per-platform hashes"
+        ),
+    )
+    manifest.add_argument(
+        "--plugin-keys",
+        type=Path,
+        help=f"trusted plugin release keys (default: ROOT/{PLUGIN_KEYS_FILE})",
     )
     manifest.add_argument(
         "--signed",
@@ -1807,10 +2067,30 @@ def build_parser() -> argparse.ArgumentParser:
 
     resolve_plugins = subparsers.add_parser(
         "resolve-plugin-versions",
-        help="select newest stable official plugin releases compatible with an EOV version",
+        help=(
+            "print NAME=VERSION for each official plugin release eov's tree pins, "
+            "after checking it is published, cut from the gitlinked commit and "
+            "built against this commit's plugin_api"
+        ),
+    )
+    resolve_plugins.add_argument(
+        "--root",
+        type=Path,
+        required=True,
+        help="eov checkout at the release commit, with the catalog plugins' submodules",
     )
     resolve_plugins.add_argument("--eov-version", required=True)
-    resolve_plugins.add_argument("--plugin", action="append", default=[])
+    resolve_plugins.add_argument(
+        "--plugin-keys",
+        type=Path,
+        help=f"trusted plugin release keys (default: ROOT/{PLUGIN_KEYS_FILE})",
+    )
+    resolve_plugins.add_argument(
+        "--plugin",
+        action="append",
+        default=[],
+        help="NAME=OWNER/REPOSITORY of a catalog plugin",
+    )
     resolve_plugins.set_defaults(function=command_resolve_plugin_versions)
     return parser
 

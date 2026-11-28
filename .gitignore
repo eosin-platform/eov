@@ -18,3 +18,5 @@ __pycache__
 release-files/
 DEPENDENCIES.md
 .claude/
+# minisign secret keys (scripts/release_signing.py keygen): never commit them
+*.key

@@ -13,6 +13,12 @@ repository = "https://github.com/eosin-platform/eov-gamepad-plugin"
 description = "Provides support for using gamepads as input devices"
 environment = ">=1.0.0, <2.0.0"
 
+[source]
+commit = "1111111111111111111111111111111111111111"
+eov_ref = "v1.0.1"
+eov_commit = "2222222222222222222222222222222222222222"
+plugin_api_tree = "3333333333333333333333333333333333333333"
+
 [platform.windows.x86_64]
 version = "1.0.1"
 sha256 = "f52668bf0c68591976a4d38d0e26ebbf27c291b3d6fbfb473118b18ea3a776ac"

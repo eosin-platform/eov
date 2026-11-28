@@ -1,7 +1,7 @@
 name: Release
 
 # Order of a release (UPD-8, UPD-11, UPD-14, UPD-15):
-#   1. prepare        validate the source, resolve compatible plugin releases
+#   1. prepare        validate the tag and source, check the plugin releases
 #   2. ci + builds    the full CI workflow for this commit, and the packages
 #   3. aggregate      release.toml with pinned plugin hashes, signature,
 #                     OpenSlide source archive (needs green CI)
@@ -12,12 +12,20 @@ name: Release
 #   8. post-release   README install links and the tap gitlink
 # Users can only see the release in step 7, when crates.io and the tap
 # already serve it.
+#
+# Releases are tag-first: you decide exactly what is released by pushing the
+# tag v<version>, then run scripts/dispatch-release-workflow.sh <version>,
+# which runs this workflow on that tag. The workflow releases the commit the
+# tag points at; it never creates or moves a tag, and checks before
+# publishing that the tag has not moved. The official plugins are released
+# first, each from the commit eov's plugins/* gitlink pins; prepare fails
+# until those releases are published (docs/releasing.md has the full order).
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release, e.g. 1.0.1"
+        description: "Version to release, e.g. 1.0.1; run the workflow on its tag v<version>"
         required: true
         type: string
 
@@ -42,14 +50,27 @@ jobs:
       gamepad_version: ${{ steps.meta.outputs.gamepad_version }}
       reuse_draft: ${{ steps.meta.outputs.reuse_draft }}
     steps:
-      - name: Check out dispatched source
+      - name: Check out the tagged source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           token: ${{ github.token }}
 
-      - name: Validate version, source metadata, and release uniqueness
+      # Their gitlinks decide which plugin releases the catalog takes.
+      - name: Check out the catalog plugins
+        shell: bash
+        run: git submodule update --init plugins/annotations plugins/gamepad
+
+      # Plugin release signatures are checked with scripts/release_signing.py.
+      - name: Install python3-cryptography
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y python3-cryptography
+
+      - name: Validate the tag, source metadata, plugin releases and release uniqueness
         id: meta
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,16 +84,19 @@ jobs:
           tag="v$version"
           source_sha="$GITHUB_SHA"
 
-          tag_check_error="$RUNNER_TEMP/tag-check-error"
-          set +e
-          git ls-remote --exit-code --refs origin "refs/tags/$tag" >/dev/null 2>"$tag_check_error"
-          tag_status=$?
-          set -e
-          if [[ "$tag_status" -eq 0 ]]; then
-            echo "tag '$tag' already exists" >&2
+          # The release is exactly the commit the tag, pushed beforehand,
+          # points at.
+          if [[ "$GITHUB_REF" != "refs/tags/$tag" ]]; then
+            echo "::error::Run this workflow on the tag $tag (scripts/dispatch-release-workflow.sh $version), not on $GITHUB_REF." >&2
             exit 1
-          elif [[ "$tag_status" -ne 2 ]]; then
-            cat "$tag_check_error" >&2
+          fi
+          remote_tag="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")"
+          tag_commit="$(awk -v ref="refs/tags/$tag^{}" '$2 == ref { print $1 }' <<<"$remote_tag")"
+          if [[ -z "$tag_commit" ]]; then
+            tag_commit="$(awk -v ref="refs/tags/$tag" '$2 == ref { print $1 }' <<<"$remote_tag")"
+          fi
+          if [[ "$tag_commit" != "$source_sha" ]]; then
+            echo "tag $tag points at '$tag_commit', but this run is for $source_sha" >&2
             exit 1
           fi
 
@@ -84,32 +108,34 @@ jobs:
             echo "multiple GitHub Releases exist for '$tag'" >&2
             exit 1
           elif [[ "$existing_count" -eq 1 ]]; then
-            existing_draft="$(jq -r '.[0].draft' <<<"$existing_releases")"
-            existing_target="$(jq -r '.[0].target_commitish' <<<"$existing_releases")"
-            if [[ "$existing_draft" != "true" ]]; then
+            if [[ "$(jq -r '.[0].draft' <<<"$existing_releases")" != "true" ]]; then
               echo "published GitHub Release '$tag' already exists" >&2
               exit 1
             fi
-            if [[ "$existing_target" != "$source_sha" ]]; then
-              echo "existing draft '$tag' targets $existing_target, expected $source_sha" >&2
-              exit 1
-            fi
+            # A draft an earlier run left for this tag.
             reuse_draft="true"
           fi
 
-          compatible_plugins="$(python3 scripts/release.py resolve-plugin-versions \
+          # Each catalog plugin's release must be the published, immutable
+          # release of the commit its gitlink pins, signed with a key in
+          # eov-plugin-release.pub and built against this commit's
+          # plugin_api; this fails, rather than bundling older releases,
+          # until they are published.
+          catalog_plugins="$(python3 scripts/release.py resolve-plugin-versions \
+            --root . \
+            --plugin-keys eov-plugin-release.pub \
             --eov-version "$version" \
             --plugin annotations=eosin-platform/eov-annotations-plugin \
             --plugin gamepad=eosin-platform/eov-gamepad-plugin)"
-          annotations_version="$(awk -F= '$1 == "annotations" { print $2 }' <<<"$compatible_plugins")"
-          gamepad_version="$(awk -F= '$1 == "gamepad" { print $2 }' <<<"$compatible_plugins")"
+          annotations_version="$(awk -F= '$1 == "annotations" { print $2 }' <<<"$catalog_plugins")"
+          gamepad_version="$(awk -F= '$1 == "gamepad" { print $2 }' <<<"$catalog_plugins")"
           semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
           [[ "$annotations_version" =~ $semver_re ]] || {
-            echo "latest annotations release has invalid version '$annotations_version'" >&2
+            echo "the annotations release has invalid version '$annotations_version'" >&2
             exit 1
           }
           [[ "$gamepad_version" =~ $semver_re ]] || {
-            echo "latest gamepad release has invalid version '$gamepad_version'" >&2
+            echo "the gamepad release has invalid version '$gamepad_version'" >&2
             exit 1
           }
 
@@ -227,10 +253,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p plugin-manifests
-          curl -fsSL --retry 3 -o plugin-manifests/annotations.toml \
-            "https://github.com/eosin-platform/eov-annotations-plugin/releases/download/v${ANNOTATIONS_VERSION}/release.toml"
-          curl -fsSL --retry 3 -o plugin-manifests/gamepad.toml \
-            "https://github.com/eosin-platform/eov-gamepad-plugin/releases/download/v${GAMEPAD_VERSION}/release.toml"
+          for file in release.toml release.toml.minisig; do
+            curl -fsSL --retry 3 -o "plugin-manifests/annotations.${file#release.}" \
+              "https://github.com/eosin-platform/eov-annotations-plugin/releases/download/v${ANNOTATIONS_VERSION}/$file"
+            curl -fsSL --retry 3 -o "plugin-manifests/gamepad.${file#release.}" \
+              "https://github.com/eosin-platform/eov-gamepad-plugin/releases/download/v${GAMEPAD_VERSION}/$file"
+          done
+
+      # The plugin signatures (manifest) and the release signature are made
+      # and checked with scripts/release_signing.py.
+      - name: Install python3-cryptography
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y python3-cryptography
 
       - name: Stage artifacts and generate release.toml
         env:
@@ -264,6 +301,7 @@ jobs:
             --plugin-version "gamepad=$GAMEPAD_VERSION" \
             --plugin-manifest annotations=plugin-manifests/annotations.toml \
             --plugin-manifest gamepad=plugin-manifests/gamepad.toml \
+            --plugin-keys eov-plugin-release.pub \
             ${signed[@]+"${signed[@]}"}
 
       - name: Sign release.toml
@@ -278,25 +316,18 @@ jobs:
             echo "No signing key; skipping."
             exit 0
           fi
-          sudo apt-get update
-          sudo apt-get install -y python3-cryptography
           python3 scripts/release_signing.py sign \
             --secret-key - \
             --kind eov \
             --version "$VERSION" \
             --repository https://github.com/eosin-platform/eov \
             release-files/release.toml
-          # The signature must verify with a key this eov build trusts.
-          verified=false
-          while IFS= read -r key; do
-            if python3 scripts/release_signing.py verify --public-key "$key" release-files/release.toml; then
-              verified=true
-            fi
-          done < <(grep -o 'public_key: "[^"]*"' app/src/update/keys.rs | cut -d'"' -f2)
-          if grep -q 'public_key: "' app/src/update/keys.rs && [[ "$verified" != true ]]; then
-            echo "release.toml.minisig does not verify with any key in app/src/update/keys.rs" >&2
-            exit 1
-          fi
+          # The signature must verify with a key this eov build trusts (a
+          # wrong or rotated secret stops the release here, before anything
+          # is published).
+          python3 scripts/release_signing.py verify \
+            --build-keys app/src/update/keys.rs \
+            release-files/release.toml
 
       # LGPL-2.1: the corresponding source of the bundled OpenSlide, from the
       # same place as the packages (assets/COPYING.third-party).
@@ -344,22 +375,23 @@ jobs:
           path: release-files
           merge-multiple: true
 
-      - name: Create or update draft release at SOURCE_SHA
+      - name: Create or update the draft release of the tag
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
-          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
           IS_STABLE: ${{ needs.prepare.outputs.is_stable }}
+          REUSE_DRAFT: ${{ needs.prepare.outputs.reuse_draft }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ '${{ needs.prepare.outputs.reuse_draft }}' == 'true' ]]; then
+          if [[ "$REUSE_DRAFT" == "true" ]]; then
             gh release upload "$TAG" release-files/* --clobber
           else
             prerelease=()
             [[ "$IS_STABLE" == "true" ]] || prerelease=(--prerelease)
+            # --verify-tag: release the pushed tag; never create one.
             gh release create "$TAG" \
-              --target "$SOURCE_SHA" \
+              --verify-tag \
               --title "$TAG" \
               --generate-notes \
               --draft \
@@ -367,7 +399,7 @@ jobs:
               release-files/*
           fi
 
-      - name: Verify draft release target and assets
+      - name: Verify the draft release, its tag and assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
@@ -385,9 +417,14 @@ jobs:
             echo "release $TAG is not a draft" >&2
             exit 1
           }
-          draft_target="$(jq -r '.target_commitish' <<<"$release_json")"
-          [[ "$draft_target" == "$SOURCE_SHA" ]] || {
-            echo "draft release $TAG targets $draft_target, expected $SOURCE_SHA" >&2
+          # The tag still points at the commit this run built.
+          ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/$TAG")"
+          tag_commit="$(jq -r '.object.sha' <<<"$ref_json")"
+          if [[ "$(jq -r '.object.type' <<<"$ref_json")" == "tag" ]]; then
+            tag_commit="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/$tag_commit" --jq .object.sha)"
+          fi
+          [[ "$tag_commit" == "$SOURCE_SHA" ]] || {
+            echo "tag $TAG points at $tag_commit, expected $SOURCE_SHA" >&2
             exit 1
           }
           expected="$(find release-files -maxdepth 1 -type f -printf '%f\n' | sort)"
@@ -526,6 +563,8 @@ jobs:
     name: Update Homebrew tap
     if: needs.prepare.outputs.is_stable == 'true'
     needs: [prepare, draft, publish-crates]
+    # HOMEBREW_TAP_TOKEN can push to the tap Homebrew users install from.
+    environment: release
     runs-on: ubuntu-latest
     permissions:
       contents: read

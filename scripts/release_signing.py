@@ -24,6 +24,16 @@ Commands
     Verify ``FILE.minisig`` (``KEY`` is the base64 public key or a ``.pub``
     file) and print the trusted comment.
 
+``verify --build-keys app/src/update/keys.rs FILE``
+    The same against the release keys compiled into eov: the release
+    workflow refuses to publish a signature no eov build could verify. It
+    fails when the file embeds no keys.
+
+``verify --keys-file eov-plugin-release.pub FILE``
+    The same against any key of a ``.pub`` file holding one or more keys:
+    the official plugins' release key(s), which eov's release requires on
+    every plugin release.toml it puts in its catalog.
+
 Setting up release signing (repository owner)
 ---------------------------------------------
 
@@ -46,6 +56,7 @@ import base64
 import getpass
 import hashlib
 import os
+import re
 import secrets
 import sys
 import time
@@ -237,6 +248,58 @@ def decode_public_key(value: str) -> PublicKey:
     return PublicKey(blob[2:10], Ed25519PublicKey.from_public_bytes(blob[10:]))
 
 
+BUILD_KEY_RE = re.compile(r'public_key:\s*"([^"]*)"')
+
+
+def build_keys(path: Path) -> list[PublicKey]:
+    """The release keys compiled into eov: each `public_key: "..."` of
+    app/src/update/keys.rs."""
+
+    values = BUILD_KEY_RE.findall(path.read_text(encoding="utf-8"))
+    if not values:
+        raise SigningError(f"{path} embeds no release keys")
+    return [decode_public_key(value) for value in values]
+
+
+def read_public_keys(path: Path) -> list[PublicKey]:
+    """Every key of a minisign .pub file; it may hold several, one after the
+    other, while a key is rotated."""
+
+    keys = [
+        decode_public_key(line)
+        for line in (line.strip() for line in path.read_text(encoding="ascii").splitlines())
+        if line and not line.startswith("untrusted comment:")
+    ]
+    if not keys:
+        raise SigningError(f"{path} holds no public keys")
+    return keys
+
+
+def verify_with_any(
+    keys: list[PublicKey], data: bytes, signature_text: str, source: str
+) -> tuple[PublicKey, str]:
+    """The key of `keys` that verifies the signature, and its trusted comment."""
+
+    failures = []
+    for public_key in keys:
+        try:
+            return public_key, verify_bytes(public_key, data, signature_text)
+        except SigningError as error:
+            failures.append(f"{key_id_hex(public_key.key_id)}: {error}")
+    raise SigningError(f"not signed by any key in {source} ({'; '.join(failures)})")
+
+
+def trusted_comment_fields(comment: str) -> dict[str, str]:
+    """The `name:value` fields of a trusted comment (separated by tabs)."""
+
+    fields = {}
+    for field in comment.split("\t"):
+        name, separator, value = field.partition(":")
+        if separator:
+            fields[name] = value
+    return fields
+
+
 def trusted_comment(kind: str, version: str, repository: str, file_name: str, timestamp: int) -> str:
     for name, value in (("kind", kind), ("version", version), ("repository", repository), ("file", file_name)):
         if not value or any(ch in value for ch in "\t\r\n"):
@@ -358,11 +421,19 @@ def command_sign(args: argparse.Namespace) -> None:
 
 
 def command_verify(args: argparse.Namespace) -> None:
-    public_key = decode_public_key(args.public_key)
     signature = (args.signature or args.file.with_name(args.file.name + ".minisig")).read_text(
         encoding="utf-8"
     )
-    print(verify_bytes(public_key, args.file.read_bytes(), signature))
+    data = args.file.read_bytes()
+    if args.public_key is not None:
+        print(verify_bytes(decode_public_key(args.public_key), data, signature))
+        return
+    if args.build_keys is not None:
+        keys, source = build_keys(args.build_keys), args.build_keys
+    else:
+        keys, source = read_public_keys(args.keys_file), args.keys_file
+    public_key, comment = verify_with_any(keys, data, signature, str(source))
+    print(f"verified {args.file} with key {key_id_hex(public_key.key_id)}: {comment}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -386,7 +457,18 @@ def build_parser() -> argparse.ArgumentParser:
     sign.set_defaults(function=command_sign)
 
     verify = subparsers.add_parser("verify", help="verify a signature")
-    verify.add_argument("--public-key", required=True)
+    keys = verify.add_mutually_exclusive_group(required=True)
+    keys.add_argument("--public-key")
+    keys.add_argument(
+        "--build-keys",
+        type=Path,
+        help="app/src/update/keys.rs: accept any release key compiled into eov",
+    )
+    keys.add_argument(
+        "--keys-file",
+        type=Path,
+        help="a .pub file with one or more keys: accept any of them",
+    )
     verify.add_argument("--signature", type=Path)
     verify.add_argument("file", type=Path)
     verify.set_defaults(function=command_verify)

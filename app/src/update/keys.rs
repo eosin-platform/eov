@@ -6,22 +6,18 @@
 //! into the binary so a compromised GitHub account or release token cannot
 //! substitute its own key.
 //!
-//! No release key exists yet. To enable signing (repository owner):
+//! The release key's public half is also `eov-release.pub` at the root of
+//! the repository, so a release can be checked by hand:
+//! `minisign -Vm release.toml -p eov-release.pub`. Its secret half and
+//! password are the GitHub Actions secrets `EOV_RELEASE_SIGNING_KEY` and
+//! `EOV_RELEASE_SIGNING_KEY_PASSWORD`, with which the release workflow signs
+//! every `release.toml` (`scripts/release_signing.py`), and refuses to
+//! publish a signature that does not verify against a key listed here.
 //!
-//! 1. Create a key pair offline:
-//!    `python3 scripts/release_signing.py keygen --secret-key eov-release.key --public-key eov-release.pub`
-//!    (or `minisign -G`).
-//! 2. Store the secret key file's contents and its password as the GitHub
-//!    Actions secrets `EOV_RELEASE_SIGNING_KEY` and
-//!    `EOV_RELEASE_SIGNING_KEY_PASSWORD`; the release workflow then signs
-//!    every `release.toml` automatically.
-//! 3. Add the public key (second line of `eov-release.pub`) to
-//!    [`RELEASE_KEYS`] and set [`SIGNED_SINCE`] to the first release that
-//!    will be signed. Builds that contain a key refuse unsigned metadata for
-//!    that release and every later one.
-//!
-//! To rotate a key, add the new key next to the old one for at least one
-//! release before removing the old key.
+//! To rotate a key, create the new pair offline
+//! (`python3 scripts/release_signing.py keygen --secret-key eov-release.key --public-key eov-release.pub`
+//! or `minisign -G`) and add it next to the old one for at least one release
+//! before removing the old key.
 
 /// A trusted minisign public key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,9 +29,12 @@ pub struct TrustedKey {
 }
 
 /// Keys whose signatures are accepted on eov release manifests.
-pub const RELEASE_KEYS: &[TrustedKey] = &[];
+pub const RELEASE_KEYS: &[TrustedKey] = &[TrustedKey {
+    name: "eov release key 0F919E5F816A42AE",
+    public_key: "RWSuQmqBX56RD1JBEWKjRAL9iGVsEp7InQJwkK+hjYM1sJqyo1V2T0f6",
+}];
 
-/// The first eov release whose metadata must be signed once [`RELEASE_KEYS`]
-/// is non-empty. Older releases (manual downgrades) are accepted unsigned and
-/// reported as such.
-pub const SIGNED_SINCE: &str = "1.0.1";
+/// The first eov release whose metadata must be signed: builds refuse
+/// unsigned metadata for this release and every later one. Older releases
+/// (manual downgrades) are accepted unsigned and reported as such.
+pub const SIGNED_SINCE: &str = "1.1.1";

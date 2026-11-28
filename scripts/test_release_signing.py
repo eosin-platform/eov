@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import tempfile
 import unittest
@@ -10,11 +12,14 @@ from unittest.mock import patch
 
 from release_signing import (
     SigningError,
+    build_keys,
     decode_public_key,
+    read_public_keys,
     decode_secret_key,
     encode_public_key,
     encode_secret_key,
     generate_key,
+    key_id_hex,
     main,
     scrypt_params,
     secret_key_is_encrypted,
@@ -35,6 +40,16 @@ wLMDjy9FLAuxZ3q4NlEvkgtyhrr0gtTu6KC4KBJdITbbOeAi1zBIYo0v4iTgt8jJpIidRJnp94ABQkJA
 # Small KDF limits keep the encrypted-key tests fast.
 FAST_OPSLIMIT = 524288
 FAST_MEMLIMIT = 16777216
+
+REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
+BUILD_KEYS = REPOSITORY_ROOT / "app/src/update/keys.rs"
+RELEASE_PUBLIC_KEY = REPOSITORY_ROOT / "eov-release.pub"
+PLUGIN_PUBLIC_KEYS = REPOSITORY_ROOT / "eov-plugin-release.pub"
+
+
+def quietly(argv: list[str]) -> int:
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        return main(argv)
 
 
 class ReleaseSigningTests(unittest.TestCase):
@@ -122,6 +137,73 @@ class ReleaseSigningTests(unittest.TestCase):
             self.assertEqual(main(["verify", "--public-key", str(public), str(manifest)]), 0)
             manifest.write_text("tampered", encoding="utf-8")
             self.assertEqual(main(["verify", "--public-key", str(public), str(manifest)]), 1)
+
+    def test_eov_embeds_the_committed_release_key(self) -> None:
+        committed = decode_public_key(str(RELEASE_PUBLIC_KEY))
+        comment = RELEASE_PUBLIC_KEY.read_text(encoding="ascii").splitlines()[0]
+        self.assertEqual(comment, f"untrusted comment: minisign public key {key_id_hex(committed.key_id)}")
+        self.assertIn(committed.key_id, [key.key_id for key in build_keys(BUILD_KEYS)])
+
+    @unittest.skipUnless(PLUGIN_PUBLIC_KEYS.is_file(), "no official plugin key yet")
+    def test_the_official_plugin_keys_parse(self) -> None:
+        keys = read_public_keys(PLUGIN_PUBLIC_KEYS)
+        # A key of its own: the eov release key must never sign plugins.
+        release_key = decode_public_key(str(RELEASE_PUBLIC_KEY))
+        self.assertNotIn(release_key.key_id, [key.key_id for key in keys])
+
+    def test_release_workflow_signs_and_checks_against_the_build_keys(self) -> None:
+        """What release.yml's aggregate job does, with a throwaway key (never
+        the release key): sign with the encrypted key and password from the
+        environment, then require a key compiled into eov to verify it."""
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key = generate_key()
+            manifest = root / "release.toml"
+            manifest.write_text("[manifest]\nschema = 1\n", encoding="utf-8")
+            environment = {
+                "EOV_RELEASE_SIGNING_KEY": encode_secret_key(
+                    key, b"throwaway", FAST_OPSLIMIT, FAST_MEMLIMIT
+                ),
+                "EOV_RELEASE_SIGNING_KEY_PASSWORD": "throwaway",
+            }
+            with patch.dict(os.environ, environment):
+                self.assertEqual(
+                    quietly(
+                        [
+                            "sign",
+                            "--secret-key",
+                            "-",
+                            "--kind",
+                            "eov",
+                            "--version",
+                            "1.1.1",
+                            "--repository",
+                            "https://github.com/eosin-platform/eov",
+                            str(manifest),
+                        ]
+                    ),
+                    0,
+                )
+            keys_rs = root / "keys.rs"
+            public = encode_public_key(key).splitlines()[1]
+            keys_rs.write_text(
+                "pub const RELEASE_KEYS: &[TrustedKey] = &[TrustedKey {\n"
+                f'    name: "throwaway",\n    public_key: "{public}",\n}}];\n',
+                encoding="utf-8",
+            )
+            # Signed by a key the build trusts: the release goes on.
+            self.assertEqual(quietly(["verify", "--build-keys", str(keys_rs), str(manifest)]), 0)
+            # A key eov does not trust, such as a wrong secret, stops it.
+            self.assertEqual(quietly(["verify", "--build-keys", str(BUILD_KEYS), str(manifest)]), 1)
+            # So does a build without keys, and a tampered manifest.
+            keys_rs.write_text("pub const RELEASE_KEYS: &[TrustedKey] = &[];\n", encoding="utf-8")
+            with self.assertRaisesRegex(SigningError, "embeds no release keys"):
+                build_keys(keys_rs)
+            self.assertEqual(quietly(["verify", "--build-keys", str(keys_rs), str(manifest)]), 1)
+            keys_rs.write_text(f'public_key: "{public}"\n', encoding="utf-8")
+            manifest.write_text("[manifest]\nschema = 2\n", encoding="utf-8")
+            self.assertEqual(quietly(["verify", "--build-keys", str(keys_rs), str(manifest)]), 1)
 
 
 if __name__ == "__main__":
