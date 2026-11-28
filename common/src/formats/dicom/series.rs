@@ -177,7 +177,7 @@ impl Instance {
                 series,
                 max_header_bytes: None,
             },
-            &mut |item| {
+            &mut |item, _| {
                 if frame_spacing.is_none() {
                     frame_spacing = pixel_spacing(item);
                 }
@@ -459,6 +459,20 @@ impl ZOffsets {
     }
 }
 
+/// The frame size of an image whose data set gives the position of every
+/// frame (one not `TILED_FULL`).
+fn tiles_of(data: &DataSet) -> Option<(i64, i64)> {
+    if data.string(tags::DIMENSION_ORGANIZATION_TYPE).as_deref() == Some("TILED_FULL") {
+        return None;
+    }
+    let side = |tag| {
+        data.uint(tag)
+            .filter(|side| (1..=65_535).contains(side))
+            .and_then(|side| i64::try_from(side).ok())
+    };
+    side(tags::COLUMNS).zip(side(tags::ROWS))
+}
+
 /// What a series' files say about its focal planes, from their headers.
 struct Preview {
     series: String,
@@ -470,6 +484,9 @@ struct Preview {
     /// Whether its frames are a stack: frames of one place and optical
     /// path at different Z offsets.
     stack: bool,
+    /// Whether its frames lie off its tile grid, which OpenSlide opens but
+    /// cannot read.
+    misaligned: bool,
     /// Whether eov can decode its frames, as far as its attributes say.
     decodable: bool,
     /// The Z offset (nm) all its frames have, if one is known.
@@ -485,14 +502,25 @@ impl Preview {
         let mut offsets = ZOffsets::default();
         let mut path_names = Vec::new();
         let mut stack = false;
+        // The tiles of an image that gives its frames' positions.
+        let mut tiles: Option<Option<(i64, i64)>> = None;
+        let mut misaligned = false;
         let parsed = part10::parse(
             &file,
             &ParseOptions {
                 series,
                 max_header_bytes: Some(CLAIM_HEADER_BYTES),
             },
-            &mut |item| {
-                stack = offsets.add(frame_place(item, &mut path_names));
+            &mut |item, data| {
+                let place = frame_place(item, &mut path_names);
+                if let Some((width, height)) = *tiles.get_or_insert_with(|| tiles_of(data))
+                    && place.x != UNKNOWN
+                    && place.y != UNKNOWN
+                {
+                    misaligned |= i64::from(place.x).rem_euclid(width) != 0
+                        || i64::from(place.y).rem_euclid(height) != 0;
+                }
+                stack = offsets.add(place);
                 !stack
             },
         );
@@ -531,6 +559,7 @@ impl Preview {
             sop: instance.sop_instance_uid(),
             planes: instance.focal_planes(),
             stack,
+            misaligned,
             decodable: frame_format(&instance).is_ok(),
             z: match offsets.first {
                 Some(_) => offsets.single(),
@@ -539,21 +568,23 @@ impl Preview {
         })
     }
 
-    /// Whether the image has several focal planes of its own.
-    fn several_planes(&self) -> bool {
-        self.volume && (self.planes > 1 || self.stack)
+    /// Whether OpenSlide cannot show the image: several focal planes of its
+    /// own, or frames off its tile grid.
+    fn beyond_openslide(&self) -> bool {
+        self.volume && (self.planes > 1 || self.stack || self.misaligned)
     }
 }
 
-/// Whether the series of the DICOM file at `path` has several focal planes
-/// (as far as the headers of the files in its folder say) and eov can read
-/// its images. What it cannot read is left to OpenSlide, if OpenSlide
-/// can show it.
-pub(crate) fn multifocal(path: &Path) -> bool {
+/// Whether OpenSlide cannot show the series of the DICOM file at `path`, as
+/// far as the headers of the files in its folder say (several focal planes,
+/// frames off the tile grid, which OpenSlide opens but cannot read), and
+/// eov can read its images. What eov cannot read is left to OpenSlide, if
+/// OpenSlide can show it.
+pub(crate) fn needs_eov(path: &Path) -> bool {
     let Some(first) = Preview::read(path, None) else {
         return false;
     };
-    let mut several = first.several_planes();
+    let mut several = first.beyond_openslide();
     let mut decodable = !first.volume || first.decodable;
     // The Z offsets of the images of each level.
     let mut levels: HashMap<(u64, u64), Vec<(String, i32)>> = HashMap::new();
@@ -582,7 +613,7 @@ pub(crate) fn multifocal(path: &Path) -> bool {
         if preview.sop == first.sop {
             continue;
         }
-        several |= preview.several_planes() | add(&preview);
+        several |= preview.beyond_openslide() | add(&preview);
         decodable &= !preview.volume || preview.decodable;
         if !decodable {
             return false;

@@ -7,12 +7,13 @@
 //! and one in which two images of one size are not parts of a
 //! concatenation, such as one image per focal plane or optical path; it
 //! reads a `TILED_SPARSE` image of several planes as if it had one (the
-//! last frame of each position). Those series are [`Claim::Own`]ed when
-//! they have several focal planes; other whole-slide images go to
-//! OpenSlide first and here only if it fails (a [`Claim::Fallback`]).
-//! Frames of different places at different Z offsets are not several
-//! focal planes (they may follow the focus found at each place); frames of
-//! one place at different Z offsets are.
+//! last frame of each position). Images whose frames lie off the tile grid
+//! it opens, but cannot read. Those series are [`Claim::Own`]ed when eov can
+//! read them; other whole-slide images go to OpenSlide first and here only
+//! if it fails (a [`Claim::Fallback`]). Frames of different places at
+//! different Z offsets are not several focal planes (they may follow the
+//! focus found at each place); frames of one place at different Z offsets
+//! are.
 //! Other DICOM files (annotations, reports, segmentations) are not
 //! claimed.
 //!
@@ -32,7 +33,7 @@
 //! | Key | Value |
 //! |---|---|
 //! | `dicom.focal-planes` | number of focal planes (when more than one) |
-//! | `dicom.focal-plane[i].z-offset-um` | Z offset of plane `i` in µm (when known), counted from the plane nearest the glass |
+//! | `dicom.focal-plane[i].z-offset-um` | Z offset of plane `i` in µm (when known), from the plane nearest the glass to the one nearest the cover slip; where a file gives a spacing of the planes but no offset of the first, the first counts as 0 |
 //! | `dicom.optical-paths` | number of optical paths (when more than one) |
 //! | `dicom.optical-path-shown` | identifier of the optical path shown (when there are several) |
 //!
@@ -61,8 +62,9 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Whether `path` is a file of this reader: a whole-slide image series
-/// with several focal planes ([`Claim::Own`]), another whole-slide image
+/// Whether `path` is a file of this reader: a whole-slide image series that
+/// OpenSlide cannot show and eov can (several focal planes, frames off the
+/// tile grid: [`Claim::Own`]), another whole-slide image
 /// ([`Claim::Fallback`]), or neither.
 pub(crate) fn claim(path: &Path) -> Claim {
     let Some(header) = DicomHeader::read(path, 1 << 16) else {
@@ -74,7 +76,7 @@ pub(crate) fn claim(path: &Path) -> Claim {
     if header.sop_class_uid.as_deref() != Some(DICOM_WSI_SOP_CLASS) {
         return Claim::No;
     }
-    if series::multifocal(path) {
+    if series::needs_eov(path) {
         Claim::Own
     } else {
         Claim::Fallback

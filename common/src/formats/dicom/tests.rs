@@ -2329,7 +2329,7 @@ fn sequences_are_read_in_every_encoding() {
     element(&mut explicit, tag(0x0009, 0x1001), *b"LO", true, b"private");
     std::fs::write(&path, &explicit).unwrap();
     let file = PositionalFile::open(&path).unwrap();
-    let parsed = part10::parse(&file, &ParseOptions::default(), &mut |_| true).unwrap();
+    let parsed = part10::parse(&file, &ParseOptions::default(), &mut |_, _| true).unwrap();
     let data = &parsed.data;
     let text = |sequence, inner| data.item(sequence).and_then(|i| i.string(inner));
     assert_eq!(
@@ -2373,7 +2373,7 @@ fn sequences_are_read_in_every_encoding() {
     implicit.extend_from_slice(&[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]);
     std::fs::write(&path, &implicit).unwrap();
     let file = PositionalFile::open(&path).unwrap();
-    let parsed = part10::parse(&file, &ParseOptions::default(), &mut |_| true).unwrap();
+    let parsed = part10::parse(&file, &ParseOptions::default(), &mut |_, _| true).unwrap();
     assert_eq!(
         parsed.data.string(tag(0x0010, 0x0020)).as_deref(),
         Some("P-2")
@@ -2683,4 +2683,245 @@ fn sparse_and_concatenated_series_match_openslide() {
         assert_eq!(missing, expected_missing, "{name}");
         assert!(compared > 100_000, "{name}");
     }
+}
+
+/// Random single-plane series (tile sizes, image sizes, `TILED_FULL`,
+/// sparse with gaps, concatenated; JPEG or uncompressed), each read by
+/// both readers: the same pixels everywhere. `EOV_DICOM_DIFF` is how many.
+#[test]
+#[ignore = "differential fuzz against OpenSlide, slow"]
+fn random_series_match_openslide() {
+    let cases: u32 = std::env::var("EOV_DICOM_DIFF")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(40);
+    let mut seed = 0x9E37_79B9u32;
+    let mut random = move |limit: u32| -> u32 {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed % limit.max(1)
+    };
+    let mut compared_cases = 0;
+    for case in 0..cases {
+        let tile = ((16 + 16 * random(16)) as u16, (16 + 16 * random(16)) as u16);
+        let size = (
+            tile.0 as u32 * (1 + random(4)) - random(tile.0 as u32 - 1),
+            tile.1 as u32 * (1 + random(4)) - random(tile.1 as u32 - 1),
+        );
+        let kind = random(4); // full, sparse, sparse with gaps, concatenation
+        let encoded = random(2) == 0;
+        let across = size.0.div_ceil(tile.0.into());
+        let down = size.1.div_ceil(tile.1.into());
+        let paint = |c: u32, r: u32| {
+            let mut rgb = Vec::new();
+            for y in 0..u32::from(tile.1) {
+                for x in 0..u32::from(tile.0) {
+                    rgb.extend_from_slice(&[
+                        (c * 37 + x / 2) as u8,
+                        (r * 53 + y / 2) as u8,
+                        (c * 11 + r * 7 + (x + y) / 4) as u8,
+                    ]);
+                }
+            }
+            rgb
+        };
+        let mut image = Instance::volume(1, size, tile);
+        image.full = kind == 0 || kind == 3;
+        image.optical_paths = vec!["1"];
+        let mut frames = Vec::new();
+        for r in 0..down {
+            for c in 0..across {
+                if kind == 2 && random(5) == 0 {
+                    continue;
+                }
+                let rgb = paint(c, r);
+                frames.push((c, r, if encoded { jpeg(tile, &rgb) } else { rgb }));
+            }
+        }
+        if frames.is_empty() {
+            continue;
+        }
+        if kind == 1 || kind == 2 {
+            for (c, r, _) in &frames {
+                image.per_frame.push(Frame {
+                    column: i64::from(*c) * i64::from(tile.0),
+                    row: i64::from(*r) * i64::from(tile.1),
+                    z: Some(0.0),
+                    path: None,
+                });
+            }
+        }
+        if kind == 3 {
+            let total = frames.len();
+            let cut = 1 + random(total as u32) as usize;
+            let data = frames.iter().map(|(_, _, f)| f.clone()).collect::<Vec<_>>();
+            let mut parts = Vec::new();
+            if cut < total {
+                parts.push((1u16, 0..cut));
+                parts.push((2, cut..total));
+            } else {
+                parts.push((1, 0..total));
+            }
+            let count = parts.len() as u16;
+            let dir = tempfile::tempdir().unwrap();
+            for (number, range) in parts {
+                let mut part = image.clone();
+                part.number = u32::from(number);
+                part.concatenation = (count > 1).then(|| {
+                    (
+                        "1.2.826.0.1.3680043.10.77.41".into(),
+                        number,
+                        count,
+                        range.start as u32,
+                    )
+                });
+                part.frames = range.len() as u32;
+                let piece = data[range].to_vec();
+                set_pixels(&mut part, piece, encoded);
+                part.write(dir.path());
+            }
+            compare(dir.path(), case, encoded, size, &mut compared_cases);
+            continue;
+        }
+        image.frames = frames.len() as u32;
+        set_pixels(
+            &mut image,
+            frames.into_iter().map(|(_, _, f)| f).collect(),
+            encoded,
+        );
+        let dir = tempfile::tempdir().unwrap();
+        image.write(dir.path());
+        compare(dir.path(), case, encoded, size, &mut compared_cases);
+    }
+    eprintln!("{compared_cases} of {cases} cases compared");
+    assert!(compared_cases * 2 > cases);
+
+    fn set_pixels(image: &mut Instance, frames: Vec<Vec<u8>>, encoded: bool) {
+        if encoded {
+            image.syntax = JPEG;
+            image.photometric = "YBR_FULL_422";
+            image.pixels = jpeg_frames(frames);
+        } else {
+            image.syntax = EXPLICIT;
+            image.pixels = Pixels::Native(frames.concat());
+        }
+    }
+
+    fn compare(dir: &Path, case: u32, encoded: bool, size: (u32, u32), compared: &mut u32) {
+        // Any file of the series will do; the smallest name.
+        let path = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .min()
+            .unwrap();
+        assert_eq!(claim(&path), Claim::Fallback);
+        let theirs = WsiFile::open(&path).unwrap_or_else(|error| panic!("case {case}: {error}"));
+        if theirs.properties().quickhash1.is_none() {
+            return; // OpenSlide refused: not a case to compare
+        }
+        let mine = open(&path).unwrap();
+        assert_eq!(
+            (mine.properties.width, mine.properties.height),
+            (theirs.properties().width, theirs.properties().height),
+            "case {case}"
+        );
+        let (width, height, reference) = level_pixels(&theirs, 0);
+        assert_eq!((width, height), size);
+        let mut pixels = vec![0u8; reference.len()];
+        mine.source
+            .read_region_into(
+                Region {
+                    x: 0,
+                    y: 0,
+                    level: 0,
+                    width,
+                    height,
+                },
+                AlphaMode::Straight,
+                &mut pixels,
+            )
+            .unwrap();
+        for (index, (p, q)) in pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(reference.as_chunks::<4>().0)
+            .enumerate()
+        {
+            let same = p[3] == q[3] && (p[3] == 0 || (0..3).all(|c| p[c].abs_diff(q[c]) <= 6));
+            assert!(
+                same,
+                "case {case} (encoded {encoded}) pixel {}x{}: {p:?} vs {q:?}",
+                index as u32 % width,
+                index as u32 / width
+            );
+        }
+        *compared += 1;
+    }
+}
+
+#[test]
+fn what_openslide_cannot_show_is_read_here() {
+    // Frames off the tile grid: OpenSlide opens the image but reads none of
+    // it.
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (64, 64);
+    let mut unaligned = Instance::volume(1, (200, 100), tile);
+    unaligned.full = false;
+    unaligned.optical_paths = vec!["1"];
+    let mut pixels = Vec::new();
+    for (column, row, rgb) in [(10i64, 5i64, [200u8, 0, 0]), (100, 20, [0, 200, 0])] {
+        pixels.extend_from_slice(&tile_rgb(tile, rgb));
+        unaligned.per_frame.push(Frame {
+            column,
+            row,
+            z: Some(0.0),
+            path: None,
+        });
+    }
+    unaligned.frames = 2;
+    unaligned.pixels = Pixels::Native(pixels);
+    let path = unaligned.write(dir.path());
+    assert_eq!(claim(&path), Claim::Own);
+    let wsi = WsiFile::open(&path).unwrap();
+    assert_eq!(wsi.focal_planes(), 1);
+    for (x, y, expected) in [
+        (10, 5, Some([200u8, 0, 0])),
+        (73, 68, Some([200, 0, 0])),
+        (74, 68, None),
+        (9, 5, None),
+        (100, 20, Some([0, 200, 0])),
+        (163, 83, Some([0, 200, 0])),
+        (164, 83, None),
+        (100, 19, None),
+    ] {
+        let expected = expected.map_or([0; 4], |[r, g, b]| [r, g, b, 255]);
+        assert_eq!(pixel(&wsi, 0, x, y), expected, "({x}, {y})");
+    }
+    // Aligned frames are OpenSlide's.
+    let dir = tempfile::tempdir().unwrap();
+    let mut aligned = unaligned.clone();
+    aligned.per_frame[0].column = 0;
+    aligned.per_frame[0].row = 64;
+    aligned.per_frame[1].column = 64;
+    aligned.per_frame[1].row = 0;
+    let path = aligned.write(dir.path());
+    assert_eq!(claim(&path), Claim::Fallback);
+    let theirs = WsiFile::open(&path).unwrap();
+    assert!(theirs.property_map().contains_key("openslide.quickhash-1"));
+
+    // Two images of one size that are not parts of a concatenation, of one
+    // focal plane: OpenSlide refuses, the first covers the other here.
+    let dir = tempfile::tempdir().unwrap();
+    for (number, rgb) in [(1u32, [10u8, 200, 30]), (2, [200, 10, 30])] {
+        let mut image = Instance::volume(number, (64, 64), tile);
+        image.pixels = Pixels::Native(tile_rgb(tile, rgb));
+        image.write(dir.path());
+    }
+    let path = dir.path().join("i002.dcm");
+    assert_eq!(claim(&path), Claim::Fallback);
+    let wsi = WsiFile::open(&path).unwrap();
+    assert_eq!(wsi.focal_planes(), 1);
+    assert_eq!(pixel(&wsi, 0, 5, 5), [10, 200, 30, 255]);
 }

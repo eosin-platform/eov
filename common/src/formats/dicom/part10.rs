@@ -827,13 +827,14 @@ impl<'f> Parser<'f> {
     }
 
     /// The items of the Per-frame Functional Groups Sequence, each handed
-    /// to `per_frame` and dropped. `Ok(false)` when `per_frame` asked to
-    /// stop.
+    /// to `per_frame` (with the data set `data` around them) and dropped.
+    /// `Ok(false)` when `per_frame` asked to stop.
     fn per_frame(
         &mut self,
         header: Header,
         syntax: Syntax,
-        per_frame: &mut dyn FnMut(&DataSet) -> bool,
+        data: &DataSet,
+        per_frame: PerFrame<'_>,
     ) -> Result<bool> {
         let syntax = match Self::kind(&header, syntax) {
             Kind::Sequence(inner) => inner,
@@ -874,7 +875,7 @@ impl<'f> Parser<'f> {
                     let (elements, kept) = (self.elements, self.kept_bytes);
                     let dataset = self.dataset(syntax, item_end, 2)?;
                     (self.elements, self.kept_bytes) = (elements, kept);
-                    if !per_frame(&dataset) {
+                    if !per_frame(&dataset, data) {
                         return Ok(false);
                     }
                 }
@@ -897,14 +898,18 @@ pub(crate) fn is_part10(file: &PositionalFile) -> bool {
     file.len() >= 132 && file.read_exact_at(&mut head, 0).is_ok() && &head[128..] == b"DICM"
 }
 
+/// Takes a frame's functional groups and the data set around them, up to
+/// the sequence they are in; returns whether to go on.
+pub(crate) type PerFrame<'a> = &'a mut dyn FnMut(&DataSet, &DataSet) -> bool;
+
 /// Reads the header of the Part 10 file `file`: the file meta information
 /// and the data set up to the pixel data. Each item of the Per-frame
-/// Functional Groups Sequence goes to `per_frame`, which returns whether
-/// to go on.
+/// Functional Groups Sequence goes to `per_frame` (with the data set read
+/// so far), which returns whether to go on.
 pub(crate) fn parse(
     file: &PositionalFile,
     options: &ParseOptions<'_>,
-    per_frame: &mut dyn FnMut(&DataSet) -> bool,
+    per_frame: PerFrame<'_>,
 ) -> Result<ParsedFile> {
     if !is_part10(file) {
         return Err(Error::UnsupportedFormat(
@@ -995,7 +1000,7 @@ pub(crate) fn parse(
                 break;
             }
             tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE => {
-                if !parser.per_frame(header, syntax, per_frame)? {
+                if !parser.per_frame(header, syntax, &parsed.data, per_frame)? {
                     parsed.complete = false;
                     break;
                 }
