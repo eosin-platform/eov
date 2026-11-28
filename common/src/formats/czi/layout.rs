@@ -1,0 +1,640 @@
+//! What the subblocks of a CZI add up to: the canvas, the pyramid levels,
+//! the channels, focal planes, time points and scenes, and for every level,
+//! channel, plane and time point the subblocks a read gathers.
+//!
+//! Subblock positions (X and Y start and size) are pixels of the
+//! full-resolution plane, the same for every scene, so scenes and mosaic
+//! tiles lie at their places on one canvas: the smallest rectangle around
+//! them. A pyramid subblock covers `size` pixels and stores `stored` of
+//! them; its zoom factor is `size / stored`, rounded. Each factor that all
+//! scenes, channels, planes and time points have (or can stand in for
+//! cheaply, see [`LevelChoice`]) is a level.
+
+use super::decode::{
+    self, Compression, MAX_DECODED_BYTES, PixelType, compression_name, pixel_type_name,
+};
+use super::zisraw::{Entry, Span, dimension_label};
+use crate::channels::SampleType;
+use crate::{Error, Result};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// Most pixels a stand-in for a missing pyramid factor may hold in one
+/// scene (decoding them for a coarse read stays cheap).
+const STAND_IN_PIXELS: u64 = 1 << 24;
+
+/// A subblock eov reads.
+#[derive(Debug, Clone)]
+pub(super) struct Block {
+    /// Its index in the subblock directory.
+    pub entry: usize,
+    /// Position of its subblock segment.
+    pub position: u64,
+    pub pixel: PixelType,
+    pub compression: Compression,
+    pub x: Span,
+    pub y: Span,
+    /// Pixels of the full-resolution plane per stored pixel (1 for
+    /// full-resolution subblocks), rounded.
+    pub factor: u32,
+    /// Indices into [`Layout::channels`], [`Layout::planes`],
+    /// [`Layout::times`] and [`Layout::scenes`].
+    pub channel: u32,
+    pub plane: u32,
+    pub time: u32,
+    pub scene: u32,
+    /// Drawing order: higher ranks are drawn later (on top).
+    pub rank: u32,
+}
+
+/// A channel (a C index) of the file.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct ChannelLayout {
+    /// Its C index.
+    pub index: i32,
+    /// The pixel types of its subblocks.
+    pub pixels: BTreeSet<&'static str>,
+    /// Colour (BGR) rather than grey.
+    pub colour: bool,
+    /// The widest component type of its subblocks.
+    pub sample_type: SampleType,
+}
+
+/// A scene (an S index) of the file.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct SceneLayout {
+    pub index: i32,
+    /// Where it lies, in pixels of the full-resolution plane: x, y,
+    /// width, height.
+    pub x: i64,
+    pub y: i64,
+    pub width: u64,
+    pub height: u64,
+}
+
+/// What the subblocks add up to.
+#[derive(Debug)]
+pub(super) struct Layout {
+    pub blocks: Vec<Block>,
+    /// The canvas in pixels of the full-resolution plane: its top-left
+    /// corner and size.
+    pub origin: (i64, i64),
+    pub size: (u64, u64),
+    /// Pixels of the full-resolution plane per level pixel, for each
+    /// level (the first is usually 1).
+    pub levels: Vec<u32>,
+    /// For each level, channel, plane and time point: the blocks a read
+    /// gathers.
+    pub streams: HashMap<StreamKey, Vec<u32>>,
+    pub channels: Vec<ChannelLayout>,
+    /// Z indices, in order.
+    pub planes: Vec<i32>,
+    /// T indices, in order.
+    pub times: Vec<i32>,
+    pub scenes: Vec<SceneLayout>,
+    /// The mosaic tiles (distinct M indices).
+    pub mosaic_tiles: usize,
+    /// Dimensions with several values of which eov shows one, described.
+    pub notes: Vec<String>,
+    /// Directory entries without image data (no X or Y extent).
+    pub skipped: usize,
+}
+
+/// A level, channel, plane and time point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct StreamKey {
+    pub level: u32,
+    pub channel: u32,
+    pub plane: u32,
+    pub time: u32,
+}
+
+/// The rounded zoom factor of a subblock, if it has a sensible one.
+pub(super) fn factor_of(x: Span, y: Span) -> Option<u32> {
+    let ratio = |span: Span| f64::from(span.size) / f64::from(span.stored);
+    let mean = (ratio(x) + ratio(y)) / 2.0;
+    let factor = mean.round();
+    (factor >= 1.0 && factor <= f64::from(1u32 << 20)).then_some(factor as u32)
+}
+
+/// Why `entry` cannot be decoded, if it cannot.
+fn unsupported(entry: &Entry) -> Option<String> {
+    let Some(pixel) = PixelType::from_code(entry.pixel_type) else {
+        return Some(format!("{} pixels", pixel_type_name(entry.pixel_type)));
+    };
+    let Some(compression) = Compression::from_code(entry.compression) else {
+        return Some(match entry.compression {
+            4 => "JPEG XR-compressed image data (the usual compression of Zeiss slide \
+                  scanners; eov has no JPEG XR decoder: convert the file, e.g. to OME-TIFF)"
+                .to_string(),
+            code => format!("image data compressed as {}", compression_name(code)),
+        });
+    };
+    if compression == Compression::Jpeg && !matches!(pixel, PixelType::Gray8 | PixelType::Bgr24) {
+        return Some(format!("JPEG-compressed {} pixels", pixel.name()));
+    }
+    if entry.file_part != 0 {
+        return Some("subblocks stored in another file (CZI files split into parts)".to_string());
+    }
+    None
+}
+
+/// Builds the layout of the subblocks of `entries`.
+pub(super) fn build(entries: &[Entry]) -> Result<Layout> {
+    // Directory entries with image data.
+    let mut skipped = 0;
+    let candidates: Vec<(usize, &Entry, Span, Span, u32)> = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            let found = entry
+                .x
+                .zip(entry.y)
+                .and_then(|(x, y)| factor_of(x, y).map(|factor| (index, entry, x, y, factor)));
+            if found.is_none() {
+                skipped += 1;
+            }
+            found
+        })
+        .collect();
+    if candidates.is_empty() {
+        return Err(Error::InvalidFormat(
+            "no subblock of the file holds image data".into(),
+        ));
+    }
+
+    // Dimensions eov does not show (B, H, I, R, V, …): the first value.
+    let mut other: BTreeMap<[u8; 4], BTreeSet<i32>> = BTreeMap::new();
+    for (_, entry, ..) in &candidates {
+        for (name, start) in &entry.other {
+            other.entry(*name).or_default().insert(*start);
+        }
+    }
+    let mut notes = Vec::new();
+    let chosen: BTreeMap<[u8; 4], i32> = other
+        .iter()
+        .filter_map(|(name, values)| {
+            let first = *values.first()?;
+            if values.len() > 1 {
+                notes.push(format!(
+                    "{} has {} values; eov shows {}={first}",
+                    dimension_label(name),
+                    values.len(),
+                    dimension_label(name)
+                ));
+            }
+            Some((*name, first))
+        })
+        .collect();
+    let candidates: Vec<_> = candidates
+        .into_iter()
+        .filter(|(_, entry, ..)| {
+            entry
+                .other
+                .iter()
+                .all(|(name, start)| chosen.get(name) == Some(start))
+        })
+        .collect();
+
+    // What eov cannot decode fails here, not tile by tile later.
+    for (_, entry, x, y, _) in &candidates {
+        if let Some(reason) = unsupported(entry) {
+            return Err(Error::Unsupported(reason));
+        }
+        if entry.compression != 0 {
+            let pixel = PixelType::from_code(entry.pixel_type).expect("checked");
+            let bytes = decode::pixel_bytes(pixel, x.stored, y.stored).unwrap_or(u64::MAX);
+            if bytes > MAX_DECODED_BYTES {
+                return Err(Error::Unsupported(format!(
+                    "{} subblocks of {} × {} pixels ({} MiB decoded; at most {} MiB)",
+                    compression_name(entry.compression),
+                    x.stored,
+                    y.stored,
+                    bytes >> 20,
+                    MAX_DECODED_BYTES >> 20
+                )));
+            }
+        }
+    }
+
+    let distinct = |f: &dyn Fn(&Entry) -> i32| -> Vec<i32> {
+        let set: BTreeSet<i32> = candidates.iter().map(|(_, e, ..)| f(e)).collect();
+        set.into_iter().collect()
+    };
+    let channel_values = distinct(&|e| e.c);
+    let planes = distinct(&|e| e.z);
+    let times = distinct(&|e| e.t);
+    let scene_values = distinct(&|e| e.s);
+    let mosaic_tiles = candidates
+        .iter()
+        .filter_map(|(_, e, ..)| e.m)
+        .collect::<BTreeSet<_>>()
+        .len();
+    let position =
+        |values: &[i32], value: i32| -> u32 { values.binary_search(&value).unwrap_or(0) as u32 };
+
+    // Drawing order: by scene, then mosaic index (higher on top), then
+    // directory order.
+    let mut order: Vec<usize> = (0..candidates.len()).collect();
+    order.sort_by_key(|&i| {
+        let (index, entry, ..) = candidates[i];
+        (entry.s, entry.m.unwrap_or(i32::MIN), index)
+    });
+    let mut ranks = vec![0u32; candidates.len()];
+    for (rank, &i) in order.iter().enumerate() {
+        ranks[i] = rank as u32;
+    }
+
+    let blocks: Vec<Block> = candidates
+        .iter()
+        .zip(&ranks)
+        .map(|((index, entry, x, y, factor), &rank)| Block {
+            entry: *index,
+            position: entry.position,
+            pixel: PixelType::from_code(entry.pixel_type).expect("checked"),
+            compression: Compression::from_code(entry.compression).expect("checked"),
+            x: *x,
+            y: *y,
+            factor: *factor,
+            channel: position(&channel_values, entry.c),
+            plane: position(&planes, entry.z),
+            time: position(&times, entry.t),
+            scene: position(&scene_values, entry.s),
+            rank,
+        })
+        .collect();
+
+    let mut channels: Vec<ChannelLayout> = channel_values
+        .iter()
+        .map(|&index| ChannelLayout {
+            index,
+            pixels: BTreeSet::new(),
+            colour: false,
+            sample_type: SampleType::U8,
+        })
+        .collect();
+    let mut grey = vec![false; channels.len()];
+    for block in &blocks {
+        let channel = &mut channels[block.channel as usize];
+        if channel.pixels.is_empty() {
+            channel.sample_type = block.pixel.sample_type();
+        }
+        channel.pixels.insert(block.pixel.name());
+        channel.sample_type = decode::widest(channel.sample_type, block.pixel.sample_type());
+        if block.pixel.is_colour() {
+            channel.colour = true;
+        } else {
+            grey[block.channel as usize] = true;
+        }
+    }
+    for (channel, grey) in channels.iter().zip(&grey) {
+        if channel.colour && *grey {
+            return Err(Error::Unsupported(format!(
+                "channel {} mixes grey and colour subblocks",
+                channel.index
+            )));
+        }
+    }
+
+    // Image streams: one scene, channel, plane and time point.
+    type Image = (u32, u32, u32, u32);
+    let image_of = |b: &Block| (b.scene, b.channel, b.plane, b.time);
+    let mut factors: HashMap<Image, BTreeMap<u32, u64>> = HashMap::new();
+    for block in &blocks {
+        *factors
+            .entry(image_of(block))
+            .or_default()
+            .entry(block.factor)
+            .or_default() += u64::from(block.x.stored) * u64::from(block.y.stored);
+    }
+
+    // The canvas and the scenes, from each image's finest subblocks.
+    let mut scene_bounds: Vec<Option<(i64, i64, i64, i64)>> = vec![None; scene_values.len()];
+    for block in &blocks {
+        let finest = factors[&image_of(block)].keys().next().copied();
+        if finest != Some(block.factor) {
+            continue;
+        }
+        let (x0, y0) = (block.x.start, block.y.start);
+        let (x1, y1) = (x0 + i64::from(block.x.size), y0 + i64::from(block.y.size));
+        let bounds = &mut scene_bounds[block.scene as usize];
+        *bounds = Some(match *bounds {
+            None => (x0, y0, x1, y1),
+            Some((a, b, c, d)) => (a.min(x0), b.min(y0), c.max(x1), d.max(y1)),
+        });
+    }
+    let scenes: Vec<SceneLayout> = scene_values
+        .iter()
+        .zip(&scene_bounds)
+        .filter_map(|(&index, bounds)| {
+            let (x0, y0, x1, y1) = (*bounds)?;
+            Some(SceneLayout {
+                index,
+                x: x0,
+                y: y0,
+                width: (x1 - x0) as u64,
+                height: (y1 - y0) as u64,
+            })
+        })
+        .collect();
+    let (x0, y0, x1, y1) = scenes.iter().fold(
+        (i64::MAX, i64::MAX, i64::MIN, i64::MIN),
+        |(a, b, c, d), s| {
+            (
+                a.min(s.x),
+                b.min(s.y),
+                c.max(s.x + s.width as i64),
+                d.max(s.y + s.height as i64),
+            )
+        },
+    );
+    let origin = (x0, y0);
+    let size = ((x1 - x0) as u64, (y1 - y0) as u64);
+
+    let shortest = size.0.min(size.1);
+    let levels: Vec<u32> = LevelChoice::new(&factors)
+        .levels()
+        .into_iter()
+        .enumerate()
+        .filter(|&(index, factor)| index == 0 || u64::from(factor) <= shortest)
+        .map(|(_, factor)| factor)
+        .collect();
+    // For each level and image, the factor whose subblocks a read uses.
+    let mut streams: HashMap<StreamKey, Vec<u32>> = HashMap::new();
+    for (level, &factor) in levels.iter().enumerate() {
+        let source: HashMap<Image, u32> = factors
+            .iter()
+            .map(|(image, present)| (*image, LevelChoice::source(present, factor)))
+            .collect();
+        for (index, block) in blocks.iter().enumerate() {
+            if source.get(&image_of(block)) == Some(&block.factor) {
+                streams
+                    .entry(StreamKey {
+                        level: level as u32,
+                        channel: block.channel,
+                        plane: block.plane,
+                        time: block.time,
+                    })
+                    .or_default()
+                    .push(index as u32);
+            }
+        }
+    }
+
+    Ok(Layout {
+        blocks,
+        origin,
+        size,
+        levels,
+        streams,
+        channels,
+        planes,
+        times,
+        scenes,
+        mosaic_tiles,
+        notes,
+        skipped,
+    })
+}
+
+/// Which zoom factors become levels.
+///
+/// The finest factor is level 0. A coarser factor is a level when every
+/// image (scene, channel, plane, time point) can show it: it has that
+/// factor, or the next finer one it has is at most twice as fine, or
+/// holds few pixels (a small scene whose pyramid stops early). Reads of an
+/// image without the level's factor resample its next finer subblocks (or,
+/// without finer ones, its finest).
+struct LevelChoice<'a> {
+    factors: &'a HashMap<(u32, u32, u32, u32), BTreeMap<u32, u64>>,
+}
+
+impl<'a> LevelChoice<'a> {
+    fn new(factors: &'a HashMap<(u32, u32, u32, u32), BTreeMap<u32, u64>>) -> Self {
+        Self { factors }
+    }
+
+    /// The factor of an image's subblocks that a level of `factor` uses.
+    fn source(present: &BTreeMap<u32, u64>, factor: u32) -> u32 {
+        present
+            .range(..=factor)
+            .next_back()
+            .or_else(|| present.iter().next())
+            .map(|(&f, _)| f)
+            .unwrap_or(factor)
+    }
+
+    fn levels(&self) -> Vec<u32> {
+        let all: BTreeSet<u32> = self
+            .factors
+            .values()
+            .flat_map(|present| present.keys().copied())
+            .collect();
+        let mut levels = Vec::new();
+        for &factor in &all {
+            let usable = levels.is_empty()
+                || self.factors.values().all(|present| {
+                    let source = Self::source(present, factor);
+                    source >= factor
+                        || u64::from(source) * 2 >= u64::from(factor)
+                        || present.get(&source).copied().unwrap_or(0) <= STAND_IN_PIXELS
+                });
+            if usable {
+                levels.push(factor);
+            }
+        }
+        levels
+    }
+}
+
+/// The level pixels a span covers at `factor` pixels of the
+/// full-resolution plane per level pixel, from `origin`: those whose
+/// centre lies inside it (first, end exclusive).
+pub(super) fn level_extent(origin: i64, factor: u32, span: Span) -> (i64, i64) {
+    let k = i64::from(factor);
+    let first = ceil_div(2 * (span.start - origin) - k, 2 * k);
+    let end = ceil_div(2 * (span.start + i64::from(span.size) - origin) - k, 2 * k);
+    (first, end)
+}
+
+/// The stored pixel of a span shown at level pixel `d`.
+pub(super) fn source_index(origin: i64, factor: u32, span: Span, d: i64) -> u32 {
+    let k = i128::from(factor);
+    let centre2 = 2 * i128::from(origin) + (2 * i128::from(d) + 1) * k;
+    let offset2 = centre2 - 2 * i128::from(span.start);
+    let index = offset2 * i128::from(span.stored) / (2 * i128::from(span.size));
+    index.clamp(0, i128::from(span.stored) - 1) as u32
+}
+
+fn ceil_div(a: i64, b: i64) -> i64 {
+    a.div_euclid(b) + i64::from(a.rem_euclid(b) != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn span(start: i64, size: u32, stored: u32) -> Span {
+        Span {
+            start,
+            size,
+            stored,
+        }
+    }
+
+    #[test]
+    fn extents_and_source_pixels() {
+        // Full resolution: level pixels are the span's pixels.
+        let full = span(5, 10, 10);
+        assert_eq!(level_extent(0, 1, full), (5, 15));
+        assert_eq!(source_index(0, 1, full, 5), 0);
+        assert_eq!(source_index(0, 1, full, 14), 9);
+        // Half resolution, aligned and not.
+        let half = span(0, 10, 5);
+        assert_eq!(level_extent(0, 2, half), (0, 5));
+        assert_eq!(source_index(0, 2, half, 4), 4);
+        let odd = span(1, 10, 5);
+        assert_eq!(level_extent(0, 2, odd), (0, 5));
+        assert_eq!(source_index(0, 2, odd, 0), 0);
+        assert_eq!(source_index(0, 2, odd, 4), 4);
+        // A negative origin.
+        let shifted = span(-100, 50, 50);
+        assert_eq!(level_extent(-100, 1, shifted), (0, 50));
+        // Stored size slightly off: resampled over the covered pixels.
+        let off = span(0, 1026, 512);
+        assert_eq!(level_extent(0, 2, off), (0, 513));
+        assert_eq!(source_index(0, 2, off, 512), 511);
+        // Level pixel 256 covers 512..514, whose centre 513 is exactly where
+        // stored pixel 256 (1026 / 512 pixels wide) begins.
+        assert_eq!(source_index(0, 2, off, 256), 256);
+        assert_eq!(source_index(0, 2, off, 255), 255);
+        assert_eq!(source_index(0, 2, off, 511), 510);
+        // Full resolution read from half-resolution data (stand-in).
+        assert_eq!(level_extent(0, 1, half), (0, 10));
+        assert_eq!(source_index(0, 1, half, 9), 4);
+        // Coarser than the data: every other stored pixel; level pixels
+        // whose centre lies outside the span do not count (2: centre 10).
+        assert_eq!(level_extent(0, 4, half), (0, 2));
+        assert_eq!(source_index(0, 4, half, 1), 3);
+    }
+
+    fn entry(x: (i64, u32, u32), y: (i64, u32, u32), c: i32, s: i32, m: Option<i32>) -> Entry {
+        Entry {
+            pixel_type: 1,
+            compression: 0,
+            position: 0,
+            file_part: 0,
+            pyramid_type: 0,
+            x: Some(span(x.0, x.1, x.2)),
+            y: Some(span(y.0, y.1, y.2)),
+            c,
+            z: 0,
+            t: 0,
+            s,
+            m,
+            other: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn levels_scenes_and_streams() {
+        let mut entries = vec![
+            // Scene 0: two tiles and a pyramid to 1/4.
+            entry((-100, 100, 100), (50, 100, 100), 0, 0, Some(0)),
+            entry((-10, 100, 100), (50, 100, 100), 0, 0, Some(1)),
+            entry((-100, 190, 95), (50, 100, 50), 0, 0, None),
+            entry((-100, 190, 48), (50, 100, 25), 0, 0, None),
+            // Scene 1: small, its pyramid stops at 1/2.
+            entry((500, 64, 64), (500, 64, 64), 0, 1, Some(0)),
+            entry((500, 64, 32), (500, 64, 32), 0, 1, None),
+        ];
+        let layout = build(&entries).unwrap();
+        assert_eq!(layout.origin, (-100, 50));
+        assert_eq!(layout.size, (664, 514));
+        assert_eq!(layout.levels, vec![1, 2, 4], "scene 1 stands in at 1/4");
+        assert_eq!(layout.scenes.len(), 2);
+        assert_eq!((layout.scenes[0].width, layout.scenes[1].x), (190, 500));
+        let level2 = &layout.streams[&StreamKey {
+            level: 2,
+            channel: 0,
+            plane: 0,
+            time: 0,
+        }];
+        let factors: Vec<u32> = level2
+            .iter()
+            .map(|&b| layout.blocks[b as usize].factor)
+            .collect();
+        assert_eq!(factors, vec![4, 2], "scene 1 reads its 1/2 subblock");
+        // Tiles with higher M are drawn later.
+        assert!(layout.blocks[1].rank > layout.blocks[0].rank);
+
+        // A large image without its own 1/4 subblocks keeps 1/4 out.
+        entries.push(entry((2000, 8192, 8192), (0, 4096, 4096), 0, 2, Some(0)));
+        let layout = build(&entries).unwrap();
+        assert_eq!(layout.levels, vec![1, 2]);
+    }
+
+    #[test]
+    fn other_dimensions_unsupported_data_and_channels() {
+        let mut first = entry((0, 10, 10), (0, 10, 10), 0, 0, None);
+        first.other.push((*b"H\0\0\0", 0));
+        let mut second = first.clone();
+        second.other = vec![(*b"H\0\0\0", 1)];
+        second.c = 3;
+        let layout = build(&[first.clone(), second]).unwrap();
+        assert_eq!(layout.channels.len(), 1, "H=1 is not shown");
+        assert_eq!(layout.notes, vec!["H has 2 values; eov shows H=0"]);
+
+        let mut jxr = first.clone();
+        jxr.compression = 4;
+        match build(&[jxr]) {
+            Err(Error::Unsupported(reason)) => assert!(reason.contains("JPEG XR"), "{reason}"),
+            other => panic!("{other:?}"),
+        }
+        let mut complex = first.clone();
+        complex.pixel_type = 10;
+        match build(&[complex]) {
+            Err(Error::Unsupported(reason)) => {
+                assert!(reason.contains("Gray64ComplexFloat"), "{reason}")
+            }
+            other => panic!("{other:?}"),
+        }
+        let mut huge = first.clone();
+        huge.compression = 5;
+        huge.x = Some(span(0, 20000, 20000));
+        huge.y = Some(span(0, 20000, 20000));
+        assert!(matches!(build(&[huge]), Err(Error::Unsupported(_))));
+        let mut part = first.clone();
+        part.file_part = 1;
+        assert!(matches!(build(&[part]), Err(Error::Unsupported(_))));
+
+        let mut colour = first.clone();
+        colour.pixel_type = 3;
+        colour.c = 2;
+        let mut grey8 = first.clone();
+        grey8.pixel_type = 0;
+        grey8.c = 1;
+        let layout = build(&[first.clone(), colour.clone(), grey8]).unwrap();
+        let summary: Vec<(i32, bool, SampleType)> = layout
+            .channels
+            .iter()
+            .map(|c| (c.index, c.colour, c.sample_type))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (0, false, SampleType::U16),
+                (1, false, SampleType::U8),
+                (2, true, SampleType::U8)
+            ]
+        );
+        // One channel with grey and colour subblocks is refused.
+        let mut mixed = colour;
+        mixed.c = 0;
+        let error = build(&[first.clone(), mixed]).unwrap_err();
+        assert!(matches!(error, Error::Unsupported(_)), "{error}");
+
+        let mut empty = first;
+        empty.x = None;
+        assert!(build(&[empty]).is_err());
+    }
+}
