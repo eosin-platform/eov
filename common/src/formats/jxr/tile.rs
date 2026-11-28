@@ -464,7 +464,7 @@ impl<'a> PlaneTile<'a> {
             let kind = part.min(CHROMA);
             let low_bits = self.models[LP].bits[kind];
             if kind == CHROMA && together {
-                let (first, rows) = match internal {
+                let (first, order) = match internal {
                     Internal::Yuv420 => (10, &LP_ORDER_420[..]),
                     _ => (2, &LP_ORDER_422[..]),
                 };
@@ -472,13 +472,13 @@ impl<'a> PlaneTile<'a> {
                     counts[kind] += self.lp_codes.read(bits, kind, first, |position, value| {
                         // Values of the two components take turns.
                         let index = position - first as usize;
-                        if let Some(&place) = rows.get(index / 2) {
+                        if let Some(&place) = order.get(index / 2) {
                             values[1 + index % 2][place] = value;
                         }
                     })?;
                 }
                 if low_bits > 0 {
-                    for place in &LP_REFINED_422[..rows.len()] {
+                    for place in &LP_REFINED_42X[..order.len()] {
                         for component in [1, 2] {
                             let value = &mut values[component][*place];
                             *value = refine(bits, *value, low_bits);
@@ -844,6 +844,10 @@ impl<'a> PlaneTile<'a> {
                     scan.reset_totals();
                 }
             }
+            // The text of the standard scales the lowpass coefficients
+            // before it compares them (9.4.4). The reference implementation
+            // does not, which is another direction where components are
+            // scaled differently: files are written for that one.
             let mode = highpass_mode(internal, &values);
             kept.coded = self.read_coded_blocks(readers.of(HP), x, top);
             self.read_highpass(readers, trim, mode, &kept.coded, sets[1], high)?;
@@ -945,14 +949,14 @@ impl<'a> PlaneTile<'a> {
 }
 
 /// Where the lowpass coefficients of a subsampled chroma component go, in
-/// the order they are coded in: those of 4:2:0 and of 4:2:2. (Positions 1
-/// and 2, and 5 and 6, are swapped with respect to the standard's order of
-/// coding: iTranspose420 and iTranspose422.)
+/// the order they are coded in, for 4:2:0 and 4:2:2 (iRemapArr through
+/// iTranspose420 and iTranspose422 of the standard).
 const LP_ORDER_420: [usize; 3] = [2, 1, 3];
 const LP_ORDER_422: [usize; 7] = [4, 2, 1, 3, 6, 5, 7];
 
-/// The same in the order their low bits are coded in.
-const LP_REFINED_422: [usize; 7] = [2, 1, 3, 4, 6, 5, 7];
+/// The same, in the order their low bits are coded in; 4:2:0 has the first
+/// three.
+const LP_REFINED_42X: [usize; 7] = [2, 1, 3, 4, 6, 5, 7];
 
 /// REFINE_LP( ): adds the low bits of a lowpass coefficient.
 #[inline(always)]

@@ -12,8 +12,8 @@
 //!
 //! Refused, with an error that names them: other samples (1, 5 or 10 bits,
 //! signed, 32 bits, floating point), other colours (CMYK, YUV, RGBE, several
-//! channels), and images of HD Photo, which came before JPEG XR and had
-//! other overlap filters.
+//! channels), and overlapped images of HD Photo, which came before JPEG XR
+//! and had other overlap filters.
 //!
 //! [`container`] finds the codestream in the file, [`header`] reads its
 //! headers, [`tile`] reads the coefficients of macroblocks ([`vlc`] has the
@@ -26,12 +26,15 @@
 //!
 //! The files come from anywhere. Coefficients may be any numbers (their
 //! arithmetic wraps), every index into a table comes from a code table, a
-//! counter or a checked number, and all sizes are checked before anything
-//! is allocated: besides the pixels, a decoder keeps some rows of
-//! macroblocks. Every macroblock takes bits, so decoding ends when the data
-//! does. An image is decoded on the calling thread: it takes a fraction of
-//! what reading it does, and callers hold locks of the tile they load, which
-//! must not be waited for in a thread pool.
+//! counter or a checked number, and sizes are checked before anything is
+//! allocated: besides the pixels, a decoder keeps some rows of macroblocks.
+//! Every macroblock takes bits, so decoding ends when the data does.
+//!
+//! An image is decoded on the calling thread alone, also when it has tiles
+//! that could be decoded side by side: callers decode many images at once,
+//! and some hold the lock of what they load meanwhile
+//! ([`TileManager`](crate::tile::TileManager)), so work handed to a thread
+//! pool might wait for the thread that waits for it.
 
 mod bits;
 mod container;

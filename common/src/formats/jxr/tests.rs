@@ -81,8 +81,10 @@ const RANDOM_DIGEST: &str = "658a8cf07cb196a3011e9cbc40e85ada99bbb1fea6f10338f4a
 /// A random image of at most `side` macroblocks across and down; unless
 /// `all`, without what the reference decoder does otherwise than the
 /// standard: hard tiles (which it gets wrong unless the tiles are the same
-/// across and down), alpha planes (which must be like the image) and the
-/// margins of subsampled chroma (whose upsampling the standard leaves open).
+/// across and down), alpha planes (which it takes only if they are coded
+/// like the image, without trimmed flexbits or several sets of parameters)
+/// and the margins of subsampled chroma (whose upsampling the standard
+/// leaves open).
 fn random_image(seed: u64, side: u64, all: bool) -> (Spec, Vec<u8>) {
     let mut random = Random::new(seed ^ 0x5151);
     let mut spec = Spec::random(&mut random, side);
