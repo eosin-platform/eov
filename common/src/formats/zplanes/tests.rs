@@ -613,6 +613,43 @@ fn one_plane_slides_stay_as_openslide_opened_them() {
 }
 
 #[test]
+fn ndpi_restart_tables_that_are_missing_or_wrong_are_replaced_by_scanning() {
+    let dir = tempfile::tempdir().unwrap();
+    // Plane -1's table is missing, too short, all zeros, or off by a byte;
+    // plane 1's is right.
+    for (case, damage) in ["missing", "short", "zeros", "shifted"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut broken = Level::tiled(512, 64, -1, 20.0, 16);
+        let starts = broken.starts.take().unwrap();
+        broken.starts = match damage {
+            "missing" => None,
+            "short" => Some(starts[1..].to_vec()),
+            "zeros" => Some(vec![0; starts.len()]),
+            _ => Some(starts.iter().map(|start| start + 1).collect()),
+        };
+        let levels = vec![
+            Level::tiled(512, 64, 0, 20.0, 16),
+            Level::whole(128, 16, 0, 5.0),
+            broken,
+            Level::whole(128, 16, -1, 5.0),
+            Level::tiled(512, 64, 1, 20.0, 16),
+            Level::whole(128, 16, 1, 5.0),
+        ];
+        let path = dir.path().join(format!("tables{case}.ndpi"));
+        std::fs::write(&path, ndpi_file(&levels)).unwrap();
+        let wsi = WsiFile::open(&path).unwrap();
+        assert_eq!(wsi.focal_planes(), 3, "{damage}");
+        for (plane, z) in [(0u32, -1), (2, 1)] {
+            wsi.set_focal_plane(plane).unwrap();
+            let error = mean_error(&read_level(&wsi, 0), &pattern(512, 64, z));
+            assert!(error < 5.0, "{damage}: plane {plane}: {error}");
+        }
+    }
+}
+
+#[test]
 fn planes_that_cannot_be_read_are_left_out() {
     let dir = tempfile::tempdir().unwrap();
     // Plane 1 has a level that is not a JPEG of tiles.
@@ -924,6 +961,53 @@ fn vms_slides_with_one_layer_stay_as_openslide_opened_them() {
 }
 
 #[test]
+fn planes_are_read_from_many_threads_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = vms_slide(dir.path(), &[0, 1], None);
+    let reference = WsiFile::open(&path).unwrap();
+    reference.set_focal_plane(1).unwrap();
+    let levels: Vec<Vec<u8>> = (0..4).map(|level| read_level(&reference, level)).collect();
+    for round in 0..4 {
+        // A slide of its own: nothing is scanned or decoded yet.
+        let slide = WsiFile::open_exclusive(&path).unwrap();
+        slide.set_focal_plane(1).unwrap();
+        std::thread::scope(|scope| {
+            for thread in 0..12u32 {
+                let (slide, levels) = (&slide, &levels);
+                scope.spawn(move || {
+                    for step in 0..6u32 {
+                        let seed = thread * 101 + step * 53 + round;
+                        let level = (seed % 4) as usize;
+                        let info = &slide.properties().levels[level];
+                        let (w, h) = (info.width as u32, info.height as u32);
+                        let (rw, rh) = (w.min(80), h.min(40));
+                        let x = seed * 37 % (w - rw + 1);
+                        let y = seed * 29 % (h - rh + 1);
+                        let scale = info.downsample as i64;
+                        let part = slide
+                            .read_region_with(
+                                i64::from(x) * scale,
+                                i64::from(y) * scale,
+                                level as u32,
+                                rw,
+                                rh,
+                                AlphaMode::Straight,
+                            )
+                            .unwrap();
+                        for row in 0..rh as usize {
+                            let a = &part[row * rw as usize * 4..][..rw as usize * 4];
+                            let from = ((y as usize + row) * w as usize + x as usize) * 4;
+                            let b = &levels[level][from..][..rw as usize * 4];
+                            assert_eq!(a, b, "level {level} row {row}");
+                        }
+                    }
+                });
+            }
+        });
+    }
+}
+
+#[test]
 fn vms_grids_are_bounded() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("huge.vms");
@@ -1063,6 +1147,64 @@ fn save_png(name: &str, rgba: &[u8], width: u32, height: u32) {
         .save(&path)
         .unwrap();
     println!("wrote {}", path.display());
+}
+
+#[test]
+fn damaged_vms_slides_are_never_a_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = vms_slide(dir.path(), &[0, 1], None);
+    let key = std::fs::read(&path).unwrap();
+    let jpeg_path = dir.path().join("l1_0.jpg");
+    let jpeg = std::fs::read(&jpeg_path).unwrap();
+    let opt = std::fs::read(dir.path().join("opt.dat")).unwrap();
+    let mut state = 0xD1B5_4A32_D192_ED03u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for _ in 0..300 {
+        let mut bad_key = key.clone();
+        for _ in 0..1 + next() % 6 {
+            let at = next() as usize % bad_key.len();
+            bad_key[at] = if next() % 11 == 0 {
+                b'\n'
+            } else {
+                b' ' + (next() % 90) as u8
+            };
+        }
+        std::fs::write(&path, &bad_key).unwrap();
+        let mut bad_jpeg = jpeg.clone();
+        for _ in 0..next() % 6 {
+            let at = next() as usize % bad_jpeg.len();
+            bad_jpeg[at] = next() as u8;
+        }
+        std::fs::write(&jpeg_path, &bad_jpeg).unwrap();
+        let mut bad_opt = opt.clone();
+        for _ in 0..next() % 6 {
+            let at = next() as usize % bad_opt.len();
+            bad_opt[at] = next() as u8;
+        }
+        bad_opt.truncate(next() as usize % (bad_opt.len() + 1));
+        std::fs::write(dir.path().join("opt.dat"), &bad_opt).unwrap();
+        let Ok(Some(stack)) = vms::stack(&path, 1) else {
+            continue;
+        };
+        for plane in stack.planes {
+            for grid in plane.natives.into_iter().flatten() {
+                for column in 0..grid.tiles_across.min(3) {
+                    for row in 0..grid.tiles_down.min(3) {
+                        if let Some((index, c, r)) = grid.locate(column, row)
+                            && let Some(jpeg) = grid.jpeg(index)
+                        {
+                            let _ = jpeg.decode_tile(c, r);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The level-0 corner of the most colourful 512 × 512 area at level 0 of
