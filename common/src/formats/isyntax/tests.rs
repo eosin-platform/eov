@@ -528,9 +528,10 @@ fn save(path: &Path, width: u32, height: u32, rgba: Vec<u8>) {
         .unwrap();
 }
 
-/// libisyntax's reference tile: our decoded coefficients equal its, and the
-/// RGB differs by at most 2 (its reference was made by a build without
-/// SSSE3, whose colour conversion truncates instead of flooring).
+/// libisyntax's reference tile. Its pixels are exactly those of our decoded
+/// coefficients through libisyntax's scalar colour conversion, which divides
+/// by two with truncation; eov's converts as libisyntax's SIMD code does
+/// (flooring, clamped at 0 and 255), so eov's RGB differs by at most 2.
 #[test]
 #[ignore = "needs EOV_ISYNTAX_SAMPLES and EOV_ISYNTAX_REFERENCE_PNG"]
 fn decodes_the_reference_tile() {
@@ -552,8 +553,8 @@ fn decodes_the_reference_tile() {
     let pixels = 256 * 256;
     let (y, rest) = image.split_at(pixels);
     let (co, cg) = rest.split_at(pixels);
-    // libisyntax's scalar conversion: truncating division, then wrapping
-    // to a byte (its reference has no negative values).
+    // libisyntax's scalar conversion: truncating division (this tile has
+    // no negative values to wrap).
     let truncating = |y: i16, co: i16, cg: i16| -> [u8; 3] {
         let y = (y.unsigned_abs() & 0x7FFF) as i16;
         let t = (i32::from(y) - i32::from(cg) / 2) as i16;
