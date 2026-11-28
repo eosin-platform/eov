@@ -33,8 +33,8 @@
 
 use super::frames::FrameIndex;
 use super::part10::{
-    self, DataSet, EXPLICIT_VR_LITTLE_ENDIAN, IMPLICIT_VR_LITTLE_ENDIAN, JPEG_BASELINE,
-    JPEG_EXTENDED, ParseOptions, ParsedFile, PixelData, tags,
+    self, DataSet, EXPLICIT_VR_LITTLE_ENDIAN, IMPLICIT_VR_LITTLE_ENDIAN, JPEG_2000,
+    JPEG_2000_LOSSLESS, JPEG_BASELINE, JPEG_EXTENDED, ParseOptions, ParsedFile, PixelData, tags,
 };
 use crate::dataset::DICOM_WSI_SOP_CLASS;
 use crate::formats::jpeg::JpegColour;
@@ -681,6 +681,9 @@ pub(crate) fn load(path: &Path) -> Result<Vec<Instance>> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Codec {
     Jpeg(JpegColour),
+    /// JPEG 2000. The codestream holds its own component transform, so the
+    /// decoded components are RGB or grey.
+    Jpeg2000,
     /// Uncompressed samples, interleaved or (planar) one after another.
     Raw {
         planar: bool,
@@ -703,10 +706,7 @@ fn transfer_syntax_name(uid: &str) -> String {
     let name = match uid {
         "1.2.840.10008.1.2.4.57" | "1.2.840.10008.1.2.4.70" => "lossless JPEG",
         "1.2.840.10008.1.2.4.80" | "1.2.840.10008.1.2.4.81" => "JPEG-LS",
-        "1.2.840.10008.1.2.4.90"
-        | "1.2.840.10008.1.2.4.91"
-        | "1.2.840.10008.1.2.4.92"
-        | "1.2.840.10008.1.2.4.93" => "JPEG 2000",
+        "1.2.840.10008.1.2.4.92" | "1.2.840.10008.1.2.4.93" => "JPEG 2000 Part 2",
         "1.2.840.10008.1.2.4.201"
         | "1.2.840.10008.1.2.4.202"
         | "1.2.840.10008.1.2.4.203"
@@ -742,7 +742,7 @@ fn pixel_format(instance: &Instance) -> Result<Format> {
     }
     let format = frame_format(instance)?;
     match (format.codec, pixel_data.length) {
-        (Codec::Jpeg(_), Some(_)) => {
+        (Codec::Jpeg(_) | Codec::Jpeg2000, Some(_)) => {
             return Err(invalid("the compressed frames are not encapsulated".into()));
         }
         (Codec::Raw { .. }, None) => {
@@ -814,6 +814,17 @@ fn frame_format(instance: &Instance) -> Result<Format> {
             (_, photometric) => {
                 return Err(Error::Unsupported(format!(
                     "JPEG DICOM images with the photometric interpretation {photometric:?}"
+                )));
+            }
+        },
+        // The codestream's component transform (YBR_ICT, YBR_RCT: there is
+        // one; RGB: there is none) is undone by the decoder, which returns
+        // RGB either way.
+        JPEG_2000_LOSSLESS | JPEG_2000 => match (samples, photometric.as_str()) {
+            (3, "YBR_ICT" | "YBR_RCT" | "RGB") | (1, "MONOCHROME2") => Codec::Jpeg2000,
+            (_, photometric) => {
+                return Err(Error::Unsupported(format!(
+                    "JPEG 2000 DICOM images with the photometric interpretation {photometric:?}"
                 )));
             }
         },

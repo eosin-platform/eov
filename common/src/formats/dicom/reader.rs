@@ -2,6 +2,7 @@
 //! the layers of a level put them.
 
 use super::series::{AssociatedData, Codec, Grid, Layer, LevelData, Part, cell};
+use crate::formats::jp2k;
 use crate::formats::jpeg;
 use crate::formats::raster::{
     LevelRect, Plane, RasterReader, TileCache, blit_rgb, decoded_tile, grid_tiles,
@@ -50,6 +51,47 @@ impl Part {
                     self.samples,
                     SampleType::U8,
                     decoded.pixels,
+                ))
+            }
+            Codec::Jpeg2000 => {
+                // As for JPEG: a codestream may claim any size.
+                let info = jp2k::info(&data).map_err(invalid)?;
+                let (j2k_width, j2k_height) = (info.width, info.height);
+                if j2k_width == 0 || j2k_height == 0 || j2k_width > width || j2k_height > height {
+                    return Err(invalid(format!(
+                        "the JPEG 2000 image is {j2k_width} × {j2k_height} pixels, the frames \
+                         {width} × {height}"
+                    )));
+                }
+                if info.components.len() != usize::from(self.samples)
+                    || info
+                        .components
+                        .iter()
+                        .any(|component| component.precision != 8 || component.signed)
+                {
+                    return Err(invalid(format!(
+                        "the JPEG 2000 image has {} components (of {} bits), the image {} of 8",
+                        info.components.len(),
+                        info.components.first().map_or(0, |c| c.precision),
+                        self.samples
+                    )));
+                }
+                let image = jp2k::decode(&data, info.samples()).map_err(invalid)?;
+                if !image.complete {
+                    return Err(invalid("the JPEG 2000 data is cut short".into()));
+                }
+                let rgb = image.to_rgb8().map_err(invalid)?;
+                let pixels = if self.samples == 1 {
+                    rgb.iter().step_by(3).copied().collect()
+                } else {
+                    rgb
+                };
+                Ok(decoded_tile(
+                    image.width,
+                    image.height,
+                    self.samples,
+                    SampleType::U8,
+                    pixels,
                 ))
             }
             Codec::Raw { planar } => {

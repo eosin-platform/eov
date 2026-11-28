@@ -11,7 +11,9 @@ const WSI: &str = "1.2.840.10008.5.1.4.1.1.77.1.6";
 const JPEG: &str = "1.2.840.10008.1.2.4.50";
 const EXPLICIT: &str = "1.2.840.10008.1.2.1";
 const IMPLICIT: &str = "1.2.840.10008.1.2";
-const JPEG2000: &str = "1.2.840.10008.1.2.4.90";
+const JPEG2000_LOSSLESS: &str = "1.2.840.10008.1.2.4.90";
+const JPEG2000: &str = "1.2.840.10008.1.2.4.91";
+const JPEG_LS: &str = "1.2.840.10008.1.2.4.80";
 
 // ---------------------------------------------------------------------------
 // A small Part 10 writer.
@@ -1448,8 +1450,8 @@ fn what_cannot_be_read_is_said_when_opening() {
     };
     // Compressions.
     for (syntax, name) in [
-        (JPEG2000, "JPEG 2000"),
-        ("1.2.840.10008.1.2.4.80", "JPEG-LS"),
+        ("1.2.840.10008.1.2.4.92", "JPEG 2000 Part 2"),
+        (JPEG_LS, "JPEG-LS"),
         ("1.2.840.10008.1.2.4.201", "High-Throughput JPEG 2000"),
         ("1.2.840.10008.1.2.5", "RLE"),
         ("1.2.840.10008.1.2.4.102", "video"),
@@ -1650,6 +1652,202 @@ fn sparse_frames_may_belong_to_several_optical_paths() {
     assert_eq!(&out[..4], &[200, 0, 0, 255]);
     assert_eq!(&out[200 * 4..200 * 4 + 4], &[200, 0, 0, 255]);
     assert_eq!(wsi.property_map["dicom.optical-paths"], "2");
+}
+
+/// The components of a JPEG 2000 codestream of 8-bit `rgb`, or of grey (three
+/// equal values), with or without the component transform.
+fn jpeg2000(tile: (u16, u16), rgb: &[u8], reversible: bool, transform: bool) -> Vec<u8> {
+    use crate::formats::jp2k::encode::{Coding, Options, Source, encode};
+    let (width, height) = (u32::from(tile.0), u32::from(tile.1));
+    let sources: Vec<Source> = (0..3)
+        .map(|component| Source {
+            xrsiz: 1,
+            yrsiz: 1,
+            precision: 8,
+            signed: false,
+            samples: rgb
+                .iter()
+                .skip(component)
+                .step_by(3)
+                .map(|&value| i32::from(value))
+                .collect(),
+        })
+        .collect();
+    let options = Options {
+        component_transform: transform,
+        coding: Coding {
+            levels: 3,
+            block: (5, 5),
+            style: 0,
+            reversible,
+            precincts: Vec::new(),
+        },
+        ..Options::default()
+    };
+    encode(width, height, &sources, &options)
+}
+
+#[test]
+fn jpeg_2000_frames_are_read() {
+    // Two frames side by side of different colours, then grey levels.
+    let tile = (128, 128);
+    let colours: [[u8; 3]; 2] = [[200, 40, 90], [20, 160, 250]];
+    let read = |image: &Instance| -> Vec<u8> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = image.write(dir.path());
+        assert_eq!(
+            claim(&path),
+            Claim::Fallback,
+            "single-plane: OpenSlide's first"
+        );
+        let opened = open(&path).unwrap();
+        let mut out = vec![0u8; 256 * 128 * 4];
+        opened
+            .source
+            .read_region_into(
+                Region {
+                    x: 0,
+                    y: 0,
+                    level: 0,
+                    width: 256,
+                    height: 128,
+                },
+                AlphaMode::Straight,
+                &mut out,
+            )
+            .unwrap();
+        out
+    };
+    let pattern = |colour: [u8; 3]| -> Vec<u8> {
+        // Not flat: a gradient on top of the colour.
+        (0..128u32 * 128)
+            .flat_map(|i| {
+                let shade = (i % 128) as u8 / 8;
+                colour.map(|value| value.saturating_add(shade))
+            })
+            .collect()
+    };
+    let expected = |x: usize, y: usize, colour: [u8; 3]| -> [u8; 4] {
+        let i = y * 128 + (x % 128);
+        let shade = (i % 128) as u8 / 8;
+        let [r, g, b] = colour.map(|value| value.saturating_add(shade));
+        [r, g, b, 255]
+    };
+    for (syntax, photometric, reversible, transform, tolerance) in [
+        (JPEG2000_LOSSLESS, "YBR_RCT", true, true, 0u8),
+        (JPEG2000_LOSSLESS, "RGB", true, false, 0),
+        (JPEG2000, "YBR_ICT", false, true, 3),
+        (JPEG2000, "RGB", false, false, 3),
+        // Files that say RGB but hold the transform (and the reverse) read
+        // the same: the codestream decides.
+        (JPEG2000, "RGB", false, true, 3),
+        (JPEG2000_LOSSLESS, "YBR_RCT", true, false, 0),
+    ] {
+        let mut image = Instance::volume(1, (256, 128), tile);
+        image.frames = 2;
+        image.syntax = syntax;
+        image.photometric = photometric;
+        image.pixels = jpeg_frames(
+            colours
+                .iter()
+                .map(|&colour| jpeg2000(tile, &pattern(colour), reversible, transform))
+                .collect(),
+        );
+        let out = read(&image);
+        for (x, y) in [
+            (0usize, 0usize),
+            (64, 100),
+            (127, 127),
+            (128, 0),
+            (200, 64),
+            (255, 127),
+        ] {
+            let at = (y * 256 + x) * 4;
+            let want = expected(x, y, colours[usize::from(x >= 128)]);
+            for channel in 0..4 {
+                assert!(
+                    out[at + channel].abs_diff(want[channel]) <= tolerance,
+                    "{syntax} {photometric} {reversible} {transform} at {x},{y}: {:?} not {want:?}",
+                    &out[at..at + 4]
+                );
+            }
+        }
+    }
+    // Grey, one component.
+    let grey: Vec<u8> = (0..128u32 * 128).map(|i| (i % 128) as u8 * 2).collect();
+    let mut image = Instance::volume(2, (128, 128), tile);
+    image.syntax = JPEG2000_LOSSLESS;
+    image.photometric = "MONOCHROME2";
+    image.samples = 1;
+    {
+        use crate::formats::jp2k::encode::{Options, Source, encode};
+        let sources = [Source {
+            xrsiz: 1,
+            yrsiz: 1,
+            precision: 8,
+            signed: false,
+            samples: grey.iter().map(|&value| i32::from(value)).collect(),
+        }];
+        image.pixels = jpeg_frames(vec![encode(128, 128, &sources, &Options::default())]);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = image.write(dir.path());
+    let opened = open(&path).unwrap();
+    let mut out = vec![0u8; 128 * 128 * 4];
+    opened
+        .source
+        .read_region_into(
+            Region {
+                x: 0,
+                y: 0,
+                level: 0,
+                width: 128,
+                height: 128,
+            },
+            AlphaMode::Straight,
+            &mut out,
+        )
+        .unwrap();
+    for (i, want) in grey.iter().enumerate() {
+        assert_eq!(
+            out[i * 4..i * 4 + 4],
+            [*want, *want, *want, 255],
+            "pixel {i}"
+        );
+    }
+    // Damaged frames fail, and only they: a truncated one (the data ends
+    // early) and one that is not JPEG 2000.
+    let good = jpeg2000(tile, &pattern(colours[0]), true, true);
+    for (damaged, what) in [
+        (good[..good.len() / 2].to_vec(), "cut"),
+        (b"not a codestream".to_vec(), "not a codestream"),
+    ] {
+        let mut image = Instance::volume(1, (256, 128), tile);
+        image.frames = 2;
+        image.syntax = JPEG2000_LOSSLESS;
+        image.photometric = "YBR_RCT";
+        image.pixels = jpeg_frames(vec![good.clone(), damaged]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = image.write(dir.path());
+        let opened = open(&path).unwrap();
+        let mut px = vec![0u8; 4];
+        let mut pixel = |x: i64| {
+            opened.source.read_region_into(
+                Region {
+                    x,
+                    y: 0,
+                    level: 0,
+                    width: 1,
+                    height: 1,
+                },
+                AlphaMode::Straight,
+                &mut px,
+            )
+        };
+        pixel(10).unwrap();
+        assert!(pixel(200).is_err(), "{what}");
+        pixel(20).unwrap();
+    }
 }
 
 #[test]
@@ -2542,21 +2740,21 @@ fn planes_the_file_does_not_tell_apart_are_numbered() {
 
 #[test]
 fn stacks_eov_cannot_decode_are_left_to_openslide() {
-    // A focal stack in JPEG 2000: OpenSlide is asked first; eov's reader
+    // A focal stack in JPEG-LS: OpenSlide is asked first; eov's reader
     // says what it lacks when OpenSlide refuses.
     let dir = tempfile::tempdir().unwrap();
     let mut instances = three_plane_series(false);
-    instances[0].syntax = JPEG2000;
+    instances[0].syntax = JPEG_LS;
     let paths = write_all(dir.path(), &instances);
     for path in &paths {
         assert_eq!(claim(path), Claim::Fallback, "{}", path.display());
     }
     match open(&paths[0]) {
-        Err(Error::Unsupported(message)) => assert!(message.contains("JPEG 2000"), "{message}"),
+        Err(Error::Unsupported(message)) => assert!(message.contains("JPEG-LS"), "{message}"),
         other => panic!("{:?}", other.err()),
     }
     let error = WsiFile::open(&paths[0]).unwrap_err();
-    assert!(error.to_string().contains("JPEG 2000"), "{error}");
+    assert!(error.to_string().contains("JPEG-LS"), "{error}");
 }
 
 /// The whole of level `level` of `wsi` (through `read`), straight alpha.

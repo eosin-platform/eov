@@ -101,6 +101,8 @@ pub(crate) const DEFLATED_EXPLICIT_VR_LITTLE_ENDIAN: &str = "1.2.840.10008.1.2.1
 pub(crate) const EXPLICIT_VR_BIG_ENDIAN: &str = "1.2.840.10008.1.2.2";
 pub(crate) const JPEG_BASELINE: &str = "1.2.840.10008.1.2.4.50";
 pub(crate) const JPEG_EXTENDED: &str = "1.2.840.10008.1.2.4.51";
+pub(crate) const JPEG_2000_LOSSLESS: &str = "1.2.840.10008.1.2.4.90";
+pub(crate) const JPEG_2000: &str = "1.2.840.10008.1.2.4.91";
 
 /// The value length that means "undefined" (delimited).
 pub(crate) const UNDEFINED_LENGTH: u32 = 0xFFFF_FFFF;
