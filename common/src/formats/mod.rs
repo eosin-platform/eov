@@ -34,6 +34,7 @@ pub(crate) mod czi;
 pub(crate) mod dicom;
 pub(crate) mod isyntax;
 pub(crate) mod jpeg;
+pub(crate) mod jxr;
 pub(crate) mod lif;
 pub(crate) mod raster;
 pub(crate) mod vsi;
