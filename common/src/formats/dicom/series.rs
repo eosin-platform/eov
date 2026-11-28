@@ -56,6 +56,10 @@ const MAX_INSTANCES: usize = 4_096;
 /// planes.
 const CLAIM_HEADER_BYTES: u64 = 256 << 20;
 
+/// Most instances of a series looked at to see whether OpenSlide can show
+/// it.
+const MAX_CLAIM_INSTANCES: usize = 1_024;
+
 /// Most memory the headers and frame positions of a series may take. The
 /// opened file is always read.
 const MAX_SERIES_BYTES: u64 = 512 << 20;
@@ -584,6 +588,8 @@ pub(crate) fn needs_eov(path: &Path) -> bool {
     let Some(first) = Preview::read(path, None) else {
         return false;
     };
+    // Files of the series seen: their frames may be read in full.
+    let mut seen = 1;
     let mut several = first.beyond_openslide();
     let mut decodable = !first.volume || first.decodable;
     // The Z offsets of the images of each level.
@@ -612,6 +618,10 @@ pub(crate) fn needs_eov(path: &Path) -> bool {
         };
         if preview.sop == first.sop {
             continue;
+        }
+        seen += 1;
+        if seen > MAX_CLAIM_INSTANCES {
+            break;
         }
         several |= preview.beyond_openslide() | add(&preview);
         decodable &= !preview.volume || preview.decodable;
