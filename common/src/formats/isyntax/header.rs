@@ -62,6 +62,8 @@ const BLOCK_HEADER_TABLE: Tag = (0x301D, 0x2014);
 const CLUSTER_HEADER_TEMPLATES: Tag = (0x301D, 0x2016);
 const CLUSTER_HEADER_TABLE: Tag = (0x301D, 0x201F);
 const DIMENSIONS_IN_CLUSTER: Tag = (0x301D, 0x2021);
+/// `DIMENSIONS_IN_CLUSTER`'s tag according to Philips' documentation.
+const DIMENSIONS_IN_CLUSTER_DOCUMENTED: Tag = (0x301D, 0x1021);
 
 /// Values not published as properties (binary data, or of no interest).
 const UNPUBLISHED_VALUES: [Tag; 5] = [
@@ -698,6 +700,7 @@ fn cluster_template(template: Node<'_, '_>) -> ClusterTemplate {
         }
     }
     let order = attribute(template, DIMENSIONS_IN_CLUSTER)
+        .or_else(|| attribute(template, DIMENSIONS_IN_CLUSTER_DOCUMENTED))
         .map(|order| integers(order.text()))
         .unwrap_or_default();
     let blocks = attribute(template, BLOCK_HEADERS)

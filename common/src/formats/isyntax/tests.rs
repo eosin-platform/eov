@@ -963,3 +963,70 @@ fn deeply_nested_headers_are_refused_without_overflow() {
     }
     assert!(header::parse(&xml, 0, "open").is_err());
 }
+
+/// The coarser level equals the finer one through the wavelet's low-pass
+/// filter, at the place the geometry says (up to coding loss).
+#[test]
+#[ignore = "needs EOV_ISYNTAX_SAMPLES"]
+fn levels_are_low_passed_where_they_should_be() {
+    let Some(path) = sample() else { return };
+    let wsi = WsiFile::open(&path).unwrap();
+    let levels = wsi.properties().levels.clone();
+    let luma = |level: usize, x: i64, y: i64, w: u32, h: u32| -> Vec<f64> {
+        let ds = levels[level].downsample as i64;
+        wsi.read_region(x * ds, y * ds, level as u32, w, h)
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|px| (f64::from(px[0]) + 2.0 * f64::from(px[1]) + f64::from(px[2])) / 4.0)
+            .collect()
+    };
+    for (spot_x, spot_y) in [(18560i64, 20480i64), (9000, 20000), (19200, 39700)] {
+        for level in 1..=4usize {
+            let (w, h) = (200i64, 200i64);
+            let x = (spot_x >> level) - w / 2;
+            let y = (spot_y >> level) - h / 2;
+            let coarse = luma(level, x, y, w as u32, h as u32);
+            // The finer level around it, with a margin for the filter.
+            let margin = 8;
+            let (fw, fh) = (2 * w + 2 * margin, 2 * h + 2 * margin);
+            let fine = luma(
+                level - 1,
+                2 * x - margin,
+                2 * y - margin,
+                fw as u32,
+                fh as u32,
+            );
+            let taps = [-1.0, 2.0, 6.0, 2.0, -1.0];
+            // Level s sample (i, j) is centred at (2 i + c, 2 j + c) of
+            // level s - 1, with c = 1 for the finest pair and 0 else.
+            let centre = if level == 1 { 1 } else { 0 };
+            let mut results = Vec::new();
+            for shift in -2i64..=2 {
+                let (mut total, mut count) = (0.0, 0.0);
+                for j in 4..h - 4 {
+                    for i in 4..w - 4 {
+                        let (ci, cj) = (2 * i + centre + shift, 2 * j + centre + shift);
+                        let mut sum = 0.0;
+                        for (b, wy) in taps.iter().enumerate() {
+                            for (a, wx) in taps.iter().enumerate() {
+                                let fx = ci + margin + a as i64 - 2;
+                                let fy = cj + margin + b as i64 - 2;
+                                sum += wx * wy * fine[(fy * fw + fx) as usize];
+                            }
+                        }
+                        total += (sum / 64.0 - coarse[(j * w + i) as usize]).abs();
+                        count += 1.0;
+                    }
+                }
+                results.push((total / count, shift));
+            }
+            results.sort_by(|a, b| a.0.total_cmp(&b.0));
+            println!(
+                "({spot_x}, {spot_y}) level {level}: best shift {} MAD {:.2}, next {} {:.2}",
+                results[0].1, results[0].0, results[1].1, results[1].0
+            );
+        }
+    }
+}
