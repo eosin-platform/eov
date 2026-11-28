@@ -88,7 +88,7 @@ fn every_control_has_a_name() {
         fill(&ui);
         assert_eq!(unnamed(&ui), Vec::<String>::new(), "a slide with its HUD");
         // The dialogs and panels, one at a time.
-        let surfaces: [(&str, SetVisible); 14] = [
+        let surfaces: [(&str, SetVisible); 15] = [
             ("filtering menu", AppWindow::set_filter_popup_visible),
             ("channels", AppWindow::set_channels_panel_visible),
             ("notifications", AppWindow::set_notifications_visible),
@@ -98,6 +98,7 @@ fn every_control_has_a_name() {
             ("save copy", AppWindow::set_save_copy_dialog_visible),
             ("plugins", AppWindow::set_plugins_panel_visible),
             ("bookmark", AppWindow::set_bookmark_dialog_visible),
+            ("open address", AppWindow::set_open_address_visible),
             ("shortcuts", AppWindow::set_shortcuts_panel_visible),
             ("measurements", AppWindow::set_measurements_panel_visible),
             ("quantify", AppWindow::set_quantify_visible),

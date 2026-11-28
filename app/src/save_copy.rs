@@ -333,7 +333,10 @@ fn open(ui: &AppWindow, state: &Arc<RwLock<AppState>>, file_id: i32) {
             // while the copy is written.
             wsi: file.wsi.without_synthetic_levels().pinned(),
             file_name: file.filename.clone(),
-            folder: file.path.parent().map(Path::to_path_buf),
+            // A slide on a server has no folder to suggest.
+            folder: (!eov_common::wsi::location::is_uri(&file.path))
+                .then(|| file.path.parent().map(Path::to_path_buf))
+                .flatten(),
             roi: file.roi.as_ref().and_then(roi_bounds),
             mpp_override: file.calibration_override.map(|um| (um, um)),
         }

@@ -52,6 +52,7 @@ import { PluginsPanel } from "plugins-panel.slint";
 import { SlideInfoPanel } from "slide-info-panel.slint";
 import { SaveCopyDialog, SaveCopySettings } from "save-copy-dialog.slint";
 import { BookmarkDialog } from "bookmark-dialog.slint";
+import { OpenAddressDialog } from "open-address-dialog.slint";
 import { ShortcutsPanel } from "shortcuts-panel.slint";
 import { MeasurementsPanel } from "measurements-panel.slint";
 import { ChannelsPanel } from "channels-panel.slint";
@@ -165,6 +166,12 @@ export component AppWindow inherits Window {
     in-out property <component-factory> plugin-modal-factory;
     in-out property <bool> plugin-modal-captures-keyboard: true;
     in-out property <bool> bookmark-dialog-visible: false;
+    // Open Address… (app/src/open_address.rs).
+    in-out property <bool> open-address-visible: false;
+    in-out property <string> open-address-text;
+    in-out property <string> open-address-hint;
+    callback open-address-accepted(string);
+    callback open-address-cancelled();
     // The Language dialog (the toolbar's globe; app/src/i18n.rs).
     in-out property <bool> language-dialog-visible: false;
     in-out property <[LanguageEntry]> language-entries: [];
@@ -517,7 +524,7 @@ export component AppWindow inherits Window {
         || root.lanczos-confirm-visible || root.plugins-panel-visible || root.bookmark-dialog-visible
         || root.shortcuts-panel-visible || root.measurements-panel-visible || root.quantify-visible
         || root.channels-panel-visible || root.show-plugin-modal || HeatMapPanel.visible
-        || root.language-dialog-visible;
+        || root.language-dialog-visible || root.open-address-visible;
     changed keyboard-surface-open => {
         if !self.keyboard-surface-open {
             global-keys.focus();
@@ -636,6 +643,10 @@ export component AppWindow inherits Window {
                     root.bookmark-dialog-cancelled();
                     return accept;
                 }
+                if root.open-address-visible {
+                    root.open-address-cancelled();
+                    return accept;
+                }
                 if root.language-dialog-visible {
                     root.language-dialog-closed();
                     return accept;
@@ -654,7 +665,8 @@ export component AppWindow inherits Window {
                 || root.save-copy-dialog-visible
                 || root.plugin-confirm-visible || root.show-plugin-modal || root.lanczos-confirm-visible || root.plugins-panel-visible
                 || root.bookmark-dialog-visible || root.shortcuts-panel-visible || root.measurements-panel-visible
-                || root.quantify-visible || root.channels-panel-visible || root.language-dialog-visible {
+                || root.quantify-visible || root.channels-panel-visible || root.language-dialog-visible
+                || root.open-address-visible {
                 return reject;
             }
             if root.global-key(e.text, e.modifiers.shift, e.modifiers.control, e.modifiers.alt, e.modifiers.meta, true, e.repeat) {
@@ -1578,6 +1590,21 @@ export component AppWindow inherits Window {
         }
         cancelled => {
             root.bookmark-dialog-cancelled();
+        }
+    }
+
+    if root.open-address-visible: OpenAddressDialog {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        address <=> root.open-address-text;
+        hint: root.open-address-hint;
+        accepted(address) => {
+            root.open-address-accepted(address);
+        }
+        cancelled => {
+            root.open-address-cancelled();
         }
     }
 
