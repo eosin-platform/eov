@@ -30,6 +30,31 @@ const REFINED: u32 = 22;
 /// Negative: bit 27 + row, rows -1 to 4.
 const NEGATIVE: u32 = 27;
 
+/// A bit for each row: bit 3 × row.
+const ALL_ROWS: u32 = 0x249;
+
+/// The rows whose samples are significant: bit row.
+#[inline(always)]
+fn significant(flags: u32) -> u32 {
+    flags >> 4 & 1 | flags >> 6 & 2 | flags >> 8 & 4 | flags >> 10 & 8
+}
+
+/// The rows whose samples are not significant, a bit for each.
+#[inline(always)]
+fn insignificant(flags: u32) -> u32 {
+    !(flags >> 4) & ALL_ROWS
+}
+
+/// The rows whose samples have a significant neighbour, a bit for each.
+#[inline(always)]
+fn has_neighbours(flags: u32) -> u32 {
+    let flags = flags & SURROUNDINGS;
+    // Any of the three samples of a row, in the rows above and below; and the
+    // samples on both sides.
+    let any = flags | flags >> 1 | flags >> 2;
+    (any | any >> 6 | flags >> 3 | flags >> 5) & ALL_ROWS
+}
+
 /// The sign bit of a decoded value.
 pub(super) const SIGN: u32 = 1 << 31;
 
@@ -523,18 +548,23 @@ impl BlockDecoder {
         let (values, _) = self.values.as_chunks_mut::<4>();
         for (index, columns) in values.chunks_exact_mut(self.width).enumerate() {
             let rows = (self.height - 4 * index).min(4) as u32;
+            let all_rows = ALL_ROWS & ((1 << (3 * rows)) - 1);
             let mut stripe = Stripe::new(&mut self.flags, stride, index, causal);
             for (x, column) in columns.iter_mut().enumerate() {
                 let mut flags = stripe.current[x + 1];
                 if flags & SURROUNDINGS == 0 {
                     continue;
                 }
-                for row in 0..rows {
-                    let around = flags >> (3 * row);
-                    if around & CENTRE != 0 || around & NEIGHBOURS == 0 {
-                        continue;
+                let mut left = all_rows;
+                loop {
+                    let waiting = insignificant(flags) & has_neighbours(flags) & left;
+                    if waiting == 0 {
+                        break;
                     }
-                    let context = table[(around & 0x1FF) as usize];
+                    let at = waiting.trailing_zeros();
+                    left &= u32::MAX << (at + 1);
+                    let row = at / 3;
+                    let context = table[(flags >> at & 0x1FF) as usize];
                     if symbols.significance(&mut self.contexts, context) != 0 {
                         let contexts = &mut self.contexts;
                         let sign = stripe.sign(&mut symbols, contexts, x, row, &mut flags);
@@ -557,11 +587,7 @@ impl BlockDecoder {
         let rows_of_flags = self.flags.chunks_exact_mut(stride).skip(1);
         for (columns, flags) in values.chunks_exact_mut(self.width).zip(rows_of_flags) {
             for (column, flags) in columns.iter_mut().zip(&mut flags[1..]) {
-                // Significant and not coded in this bit-plane, one bit for
-                // each row.
-                let significant =
-                    *flags >> 4 & 1 | *flags >> 6 & 2 | *flags >> 8 & 4 | *flags >> 10 & 8;
-                let mut pending = significant & !(*flags >> CODED);
+                let mut pending = significant(*flags) & !(*flags >> CODED);
                 while pending != 0 {
                     let row = pending.trailing_zeros();
                     pending &= pending - 1;
@@ -601,6 +627,7 @@ impl BlockDecoder {
         let (values, _) = self.values.as_chunks_mut::<4>();
         for (index, columns) in values.chunks_exact_mut(self.width).enumerate() {
             let rows = (self.height - 4 * index).min(4) as u32;
+            let all_rows = (1 << rows) - 1;
             let mut stripe = Stripe::new(&mut self.flags, stride, index, causal);
             let contexts = &mut self.contexts;
             for (x, column) in columns.iter_mut().enumerate() {
@@ -616,16 +643,18 @@ impl BlockDecoder {
                     column[row as usize & 3] = value | sign << 31;
                     row += 1;
                 }
-                while row < rows {
-                    let around = flags >> (3 * row);
-                    if around & CENTRE == 0 && flags >> (CODED + row) & 1 == 0 {
-                        let context = table[(around & 0x1FF) as usize];
-                        if mq.significance(contexts, context) != 0 {
-                            let sign = stripe.sign(&mut mq, contexts, x, row, &mut flags);
-                            column[row as usize & 3] = value | sign << 31;
-                        }
+                // The other rows; a sample that becomes significant does not
+                // change which.
+                let rest = all_rows & all_rows << row;
+                let mut waiting = !(significant(flags) | flags >> CODED) & rest;
+                while waiting != 0 {
+                    let row = waiting.trailing_zeros();
+                    waiting &= waiting - 1;
+                    let context = table[(flags >> (3 * row) & 0x1FF) as usize];
+                    if mq.significance(contexts, context) != 0 {
+                        let sign = stripe.sign(&mut mq, contexts, x, row, &mut flags);
+                        column[row as usize & 3] = value | sign << 31;
                     }
-                    row += 1;
                 }
                 stripe.current[x + 1] = flags & !ALL_CODED;
             }
