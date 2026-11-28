@@ -381,6 +381,14 @@ fn nesting_depth(text: &str) -> usize {
     deepest
 }
 
+/// The elements of a folder not looked at yet.
+struct Frame<'a, 'input> {
+    elements: Box<dyn Iterator<Item = Node<'a, 'input>> + 'a>,
+    /// The folder's path (empty for the project), or `None` for the root
+    /// of the description.
+    path: Option<String>,
+}
+
 /// Parses a LIF description.
 pub(super) fn parse(text: &str) -> Result<Description, String> {
     // A byte order mark or padding around the XML is no part of it.
@@ -412,21 +420,26 @@ pub(super) fn parse(text: &str) -> Result<Description, String> {
         images: Vec::new(),
         truncated: false,
     };
-    // Depth-first in the order of the file, without recursion: element,
-    // the path of its parent, its depth.
-    let mut stack: Vec<(Node<'_, '_>, String, usize)> = children(root, "Element")
-        .map(|element| (element, String::new(), 0))
-        .collect();
-    stack.reverse();
-    while let Some((element, parent_path, depth)) = stack.pop() {
+    // Depth-first in the order of the file, without recursion: one frame
+    // per folder, with the elements left to look at and the folder's path.
+    let mut frames = vec![Frame {
+        elements: Box::new(children(root, "Element")),
+        path: None,
+    }];
+    while let Some(frame) = frames.last_mut() {
+        let Some(element) = frame.elements.next() else {
+            frames.pop();
+            continue;
+        };
         let name = attr(element, "Name").unwrap_or_default();
         // The top element is the project (the file); below it, paths name
         // the folders.
-        let path = match (depth, parent_path.is_empty()) {
-            (0, _) => String::new(),
-            (_, true) => name.to_string(),
-            (_, false) => format!("{parent_path}/{name}"),
+        let path = match &frame.path {
+            None => String::new(),
+            Some(parent) if parent.is_empty() => name.to_string(),
+            Some(parent) => format!("{parent}/{name}"),
         };
+        let depth = frames.len();
         if let Some(image) = child(element, "Data").and_then(|data| child(data, "Image")) {
             if description.images.len() >= MAX_IMAGES {
                 description.truncated = true;
@@ -441,12 +454,13 @@ pub(super) fn parse(text: &str) -> Result<Description, String> {
                 .images
                 .push(parse_image(element, image, name, shown_path));
         }
-        if depth + 1 < MAX_ELEMENT_DEPTH
+        if depth < MAX_ELEMENT_DEPTH
             && let Some(kids) = child(element, "Children")
         {
-            let start = stack.len();
-            stack.extend(children(kids, "Element").map(|kid| (kid, path.clone(), depth + 1)));
-            stack[start..].reverse();
+            frames.push(Frame {
+                elements: Box::new(children(kids, "Element")),
+                path: Some(path),
+            });
         }
     }
     Ok(description)
