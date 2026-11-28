@@ -333,10 +333,22 @@ fn synthetic_files_decode_through_every_table() {
 #[test]
 fn damaged_files_fail_to_open_or_read_without_panicking() {
     let dir = tempfile::tempdir().unwrap();
-    let good = flat(Table::Seek, Compressor::V1).build();
-    let mut random = Random(0x2545_F491_4F6C_DD1D);
+    let files: Vec<Vec<u8>> = [Table::Seek, Table::Full, Table::Clusters]
+        .into_iter()
+        .flat_map(|table| {
+            [Compressor::V1, Compressor::V2].map(|compressor| flat(table, compressor).build())
+        })
+        .collect();
+    // More rounds (with other damage) for a longer run.
+    let rounds = std::env::var("EOV_ISYNTAX_FUZZ_ROUNDS")
+        .ok()
+        .and_then(|rounds| rounds.parse().ok())
+        .unwrap_or(300u64);
+    let mut random = Random(0x2545_F491_4F6C_DD1D ^ rounds);
     let mut opened = 0;
-    for round in 0..300 {
+    let path = dir.path().join("d.isyntax");
+    for round in 0..rounds {
+        let good = &files[(round as usize / 4) % files.len()];
         let mut damaged = good.clone();
         match round % 4 {
             0 => damaged.truncate(random.below(damaged.len() as u64) as usize),
@@ -363,7 +375,7 @@ fn damaged_files_fail_to_open_or_read_without_panicking() {
                 }
             }
         }
-        let path = write(dir.path(), &format!("d{round}.isyntax"), &damaged);
+        std::fs::write(&path, &damaged).unwrap();
         if let Ok(wsi) = WsiFile::open(&path) {
             opened += 1;
             let width = wsi.properties().width.min(128);
@@ -754,4 +766,180 @@ fn threads_agree() {
         }
     });
     println!("8 threads: {:?}", start.elapsed());
+}
+
+/// Decodes every tile of every scale (takes minutes); no codeblock may
+/// fail.
+#[test]
+#[ignore = "needs EOV_ISYNTAX_SAMPLES; takes minutes"]
+fn decodes_every_tile() {
+    use rayon::prelude::*;
+    let Some(path) = sample() else { return };
+    let (reader, _) = load(&path).unwrap();
+    let mut all_errors = Vec::new();
+    for scale in (0..reader.layout.scales).rev() {
+        let mut keys: Vec<TileKey> = reader
+            .layout
+            .tiles()
+            .filter(|key| key.scale == scale)
+            .collect();
+        keys.sort_by_key(|key| (key.y, key.x));
+        let start = std::time::Instant::now();
+        let errors: Vec<String> = keys
+            .par_iter()
+            .filter_map(|key| {
+                reader
+                    .rgb_tile(*key)
+                    .err()
+                    .map(|error| format!("{key:?}: {error}"))
+            })
+            .collect();
+        println!(
+            "scale {scale}: {} tiles, {} errors, {:?}",
+            keys.len(),
+            errors.len(),
+            start.elapsed()
+        );
+        all_errors.extend(errors);
+    }
+    for error in all_errors.iter().take(10) {
+        println!("{error}");
+    }
+    assert!(all_errors.is_empty());
+}
+
+/// Times decoding of some neighbouring tiles at full resolution.
+#[test]
+#[ignore = "needs EOV_ISYNTAX_SAMPLES"]
+fn times_tiles() {
+    let Some(path) = sample() else { return };
+    let (reader, _) = load(&path).unwrap();
+    // A tissue spot, level-0 (18560, 20480) in tile-grid coordinates
+    // (+ 765): tile (75, 83) of scale 0.
+    let (tx, ty) = (75u32, 83u32);
+    for scale in [0u32, 1, 2] {
+        let start = std::time::Instant::now();
+        let mut count = 0;
+        for y in ty >> scale..(ty >> scale) + 8 {
+            for x in tx >> scale..(tx >> scale) + 8 {
+                let key = TileKey { scale, x, y };
+                if reader.layout.exists(key) {
+                    reader.rgb_tile(key).unwrap();
+                    count += 1;
+                }
+            }
+        }
+        println!(
+            "scale {scale}: {count} tiles, {:?} each",
+            start.elapsed() / count.max(1)
+        );
+    }
+    // The breakdown of one cold reconstruction.
+    let key = TileKey {
+        scale: 0,
+        x: 79,
+        y: 90,
+    };
+    let blocks = reader.layout.high[&key];
+    let area = reader.block_area();
+    let mut out = vec![0i16; 9 * area];
+    let start = std::time::Instant::now();
+    let mut bytes = 0;
+    for (colour, extent) in blocks.iter().enumerate() {
+        reader
+            .decode(
+                *extent,
+                3,
+                &mut out[colour * 3 * area..(colour + 1) * 3 * area],
+            )
+            .unwrap();
+        bytes += extent.map_or(0, |e| e.size);
+    }
+    println!(
+        "high-pass codeblocks of a tile ({bytes} bytes): {:?}",
+        start.elapsed()
+    );
+    for _ in 0..3 {
+        let start = std::time::Instant::now();
+        let image = reader.reconstruct(key).unwrap();
+        println!("reconstruction: {:?}", start.elapsed());
+        let start = std::time::Instant::now();
+        let rgb = rgb(&image, 256 * 256);
+        println!("colour conversion: {:?} ({})", start.elapsed(), rgb.len());
+        let start = std::time::Instant::now();
+        let mut n = 0;
+        for dy in -1i64..=1 {
+            for dx in -1i64..=1 {
+                let key = TileKey {
+                    scale: 0,
+                    x: (i64::from(key.x) + dx) as u32,
+                    y: (i64::from(key.y) + dy) as u32,
+                };
+                if let Some(h) = reader.high(key).unwrap() {
+                    n += h.len();
+                }
+                let _ = reader.low(key).unwrap();
+            }
+        }
+        println!("fetching inputs: {:?} ({n})", start.elapsed());
+    }
+    let start = std::time::Instant::now();
+    let mut scratch = Scratch::new(128, 128);
+    let bands: [Option<Bands<'_>>; 9] = std::array::from_fn(|_| None);
+    let mut plane = vec![0i16; 4 * area];
+    for _ in 0..3 {
+        idwt::reconstruct(0, &bands, 128, 128, &mut scratch, &mut plane);
+    }
+    println!("3 bare 2-D transforms: {:?}", start.elapsed());
+}
+
+/// Tile borders are as smooth as the rest of the picture.
+#[test]
+#[ignore = "needs EOV_ISYNTAX_SAMPLES"]
+fn tile_borders_have_no_seams() {
+    let Some(path) = sample() else { return };
+    let wsi = WsiFile::open(&path).unwrap();
+    let (reader, _) = load(&path).unwrap();
+    for (level, x, y) in [
+        (0u32, 17000i64, 19000i64),
+        (1, 8500, 9500),
+        (2, 4000, 4500),
+        (3, 1500, 2000),
+    ] {
+        let (w, h) = (1536u32, 1536u32);
+        let offset = reader.offsets[level as usize] as i64;
+        let ds = wsi.properties().levels[level as usize].downsample as i64;
+        let pixels = wsi.read_region(x * ds, y * ds, level, w, h).unwrap();
+        // Luma.
+        let luma: Vec<i32> = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|px| (i32::from(px[0]) + 2 * i32::from(px[1]) + i32::from(px[2])) / 4)
+            .collect();
+        let at = |i: i64, j: i64| luma[(j * i64::from(w) + i) as usize];
+        // Mean |difference| between neighbouring columns (rows), by
+        // whether the border between two native tiles lies between them.
+        for vertical in [true, false] {
+            let mut stats = [(0f64, 0u64); 2];
+            for j in 1..i64::from(h) {
+                for i in 1..i64::from(w) {
+                    let position = if vertical { x + i } else { y + j };
+                    let border = (position + offset) % 256 == 0;
+                    let previous = if vertical { at(i - 1, j) } else { at(i, j - 1) };
+                    let entry = &mut stats[usize::from(border)];
+                    entry.0 += f64::from((at(i, j) - previous).abs());
+                    entry.1 += 1;
+                }
+            }
+            let interior = stats[0].0 / stats[0].1 as f64;
+            let border = stats[1].0 / stats[1].1 as f64;
+            println!(
+                "level {level} {}: interior {interior:.3}, tile borders {border:.3} ({} samples)",
+                if vertical { "columns" } else { "rows" },
+                stats[1].1
+            );
+            assert!(border < 1.3 * interior, "level {level}");
+        }
+    }
 }

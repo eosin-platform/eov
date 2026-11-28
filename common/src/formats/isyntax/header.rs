@@ -21,10 +21,10 @@ use roxmltree::Node;
 use std::collections::BTreeMap;
 
 /// Largest XML header read (real headers are tens of megabytes at most).
-pub(crate) const MAX_HEADER_BYTES: u64 = 512 << 20;
+pub(crate) const MAX_HEADER_BYTES: u64 = 256 << 20;
 
 /// Most XML nodes accepted in a header.
-const MAX_NODES: u32 = 1 << 21;
+const MAX_NODES: u32 = 1 << 20;
 
 /// Longest property value published (longer values are binary data).
 const MAX_PROPERTY_CHARS: usize = 1024;
@@ -312,10 +312,14 @@ pub(crate) fn base64(text: &str) -> Vec<u8> {
     out
 }
 
+/// Largest ICC profile kept (real ones are some tens of kilobytes).
+const MAX_ICC_BYTES: usize = 16 << 20;
+
 /// An ICC profile, if `text` decodes to something that looks like one.
 fn icc_profile(text: &str) -> Option<Vec<u8>> {
     let profile = base64(text);
-    (profile.len() >= 128 && &profile[36..40] == b"acsp").then_some(profile)
+    (profile.len() >= 128 && profile.len() <= MAX_ICC_BYTES && &profile[36..40] == b"acsp")
+        .then_some(profile)
 }
 
 /// The ICC profile of an image (in its `DP_COLOR_MANAGEMENT`).

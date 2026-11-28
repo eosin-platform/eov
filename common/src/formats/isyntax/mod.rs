@@ -56,7 +56,7 @@ use crate::ome_tiff::cache::next_slide_id;
 use crate::ome_tiff::codec::DecodedChunk;
 use crate::ome_tiff::tiff::PositionalFile;
 use crate::wsi::source::Opened;
-use crate::wsi::{AssociatedImage, SlideBounds};
+use crate::wsi::{AssociatedImage, MAX_ASSOCIATED_IMAGE_PIXELS, SlideBounds};
 use crate::{Error, Result};
 use std::io::Read;
 use std::path::Path;
@@ -102,14 +102,15 @@ fn is_isyntax(head: &[u8]) -> bool {
 pub(crate) fn open(path: &Path) -> Result<Opened> {
     let (reader, header) = load(path)?;
     let mut associated = Vec::new();
-    for (kind, image) in [("label", &header.label), ("macro", &header.macro_image)] {
-        let Some(image) = image else {
-            continue;
-        };
+    for (kind, image) in &reader.images {
         match jpeg::dimensions(&image.jpeg) {
-            Ok((width, height)) if width > 0 && height > 0 => {
+            Ok((width, height))
+                if width > 0
+                    && height > 0
+                    && u64::from(width) * u64::from(height) <= MAX_ASSOCIATED_IMAGE_PIXELS =>
+            {
                 associated.push(AssociatedImage {
-                    name: kind.to_string(),
+                    name: (*kind).to_string(),
                     width: u64::from(width),
                     height: u64::from(height),
                     icc_profile_size: image
@@ -118,8 +119,12 @@ pub(crate) fn open(path: &Path) -> Result<Opened> {
                         .map(|profile| profile.len() as u64),
                 });
             }
-            other => warn!(
-                "{}: the iSyntax {kind} image cannot be read: {other:?}",
+            Ok((width, height)) => warn!(
+                "{}: the iSyntax {kind} image is {width} × {height} pixels: ignored",
+                reader.name
+            ),
+            Err(reason) => warn!(
+                "{}: the iSyntax {kind} image cannot be read: {reason}",
                 reader.name
             ),
         }
@@ -135,6 +140,10 @@ pub(crate) fn open(path: &Path) -> Result<Opened> {
         })
         .collect();
     let bounds = data_bounds(layout);
+    let icc_profile_size = reader
+        .icc_profile
+        .as_ref()
+        .map(|profile| profile.len() as u64);
     let mut slide = RasterSlide::new(Box::new(reader), levels, RasterKind::Rgb, "philips-isyntax");
     slide.mpp_x = header.wsi.mpp_x;
     slide.mpp_y = header.wsi.mpp_y;
@@ -142,11 +151,7 @@ pub(crate) fn open(path: &Path) -> Result<Opened> {
     slide.bounds = bounds;
     slide.properties = header.properties;
     slide.associated_images = associated;
-    slide.icc_profile_size = header
-        .wsi
-        .icc_profile
-        .as_ref()
-        .map(|profile| profile.len() as u64);
+    slide.icc_profile_size = icc_profile_size;
     raster::open(path, slide)
 }
 
@@ -158,9 +163,9 @@ fn load(path: &Path) -> Result<(Reader, Header)> {
         .to_string_lossy()
         .into_owned();
     let file = PositionalFile::open(path)?;
-    let header = header::read(&file, &name)?;
+    let mut header = header::read(&file, &name)?;
     let layout = layout::read(&header, &file, &name)?;
-    if layout.tiles.is_empty() {
+    if layout.tile_count() == 0 {
         return Err(Error::InvalidFormat(format!(
             "{name}: the iSyntax file lists no codeblocks"
         )));
@@ -183,10 +188,10 @@ fn load(path: &Path) -> Result<(Reader, Header)> {
         layout.width,
         layout.height,
         layout.scales,
-        layout.tiles.len(),
+        layout.tile_count(),
         header.wsi.compressor
     );
-    let reader = Reader::new(file, &name, &header, layout);
+    let reader = Reader::new(file, &name, &mut header, layout);
     Ok((reader, header))
 }
 
@@ -199,7 +204,7 @@ fn data_bounds(layout: &Layout) -> Option<SlideBounds> {
     );
     let mut columns: Option<(u64, u64)> = None;
     let mut rows: Option<(u64, u64)> = None;
-    for key in layout.tiles.keys().filter(|key| key.scale == 0) {
+    for key in layout.tiles().filter(|key| key.scale == 0) {
         let extend = |range: &mut Option<(u64, u64)>, value: u64| {
             *range = Some(match *range {
                 None => (value, value),
@@ -262,8 +267,8 @@ struct Reader {
     /// Decoded RGB tiles.
     tiles: TileCache,
     icc_profile: Option<Vec<u8>>,
-    label: Option<header::Associated>,
-    macro_image: Option<header::Associated>,
+    /// The label and macro images the header holds, by name.
+    images: Vec<(&'static str, header::Associated)>,
 }
 
 /// LL coefficients of a tile: from its own codeblocks (coarsest scale), or
@@ -286,10 +291,17 @@ struct Contribution {
 }
 
 impl Reader {
-    fn new(file: PositionalFile, name: &str, header: &Header, layout: Layout) -> Self {
+    fn new(file: PositionalFile, name: &str, header: &mut Header, layout: Layout) -> Self {
         let offsets = (0..layout.scales)
             .map(|scale| image_offset(layout.padding, layout.scales, scale))
             .collect();
+        let images = [
+            ("label", header.label.take()),
+            ("macro", header.macro_image.take()),
+        ]
+        .into_iter()
+        .filter_map(|(kind, image)| image.map(|image| (kind, image)))
+        .collect();
         Self {
             file,
             name: name.to_string(),
@@ -297,9 +309,8 @@ impl Reader {
             offsets,
             slide: next_slide_id(),
             tiles: TileCache::new(),
-            icc_profile: header.wsi.icc_profile.clone(),
-            label: header.label.as_ref().map(clone_associated),
-            macro_image: header.macro_image.as_ref().map(clone_associated),
+            icc_profile: header.wsi.icc_profile.take(),
+            images,
             layout,
         }
     }
@@ -334,18 +345,20 @@ impl Reader {
     /// A tile's high-pass coefficients (per colour, HL then LH then HH), or
     /// `None` if it has none.
     fn high(&self, key: TileKey) -> Result<Option<Coefficients>> {
-        let Some(blocks) = self.layout.tile(key) else {
+        let Some(extents) = self
+            .layout
+            .high
+            .get(&key)
+            .filter(|e| e.iter().any(Option::is_some))
+        else {
             return Ok(None);
         };
-        if blocks.high.iter().all(Option::is_none) {
-            return Ok(None);
-        }
         let cache_key = self.cache_key(Kind::High, key);
         COEFFICIENTS
             .get_or_compute(cache_key, || {
                 let area = 3 * self.block_area();
                 let mut out = vec![0i16; 3 * area];
-                for (colour, extent) in blocks.high.iter().enumerate() {
+                for (colour, extent) in extents.iter().enumerate() {
                     let target = &mut out[colour * area..(colour + 1) * area];
                     self.decode(*extent, 3, target)?;
                 }
@@ -357,18 +370,20 @@ impl Reader {
     /// A coarsest-scale tile's LL coefficients (per colour), or `None` if
     /// it has none.
     fn own_low(&self, key: TileKey) -> Result<Option<Coefficients>> {
-        let Some(blocks) = self.layout.tile(key) else {
+        let Some(extents) = self
+            .layout
+            .low
+            .get(&key)
+            .filter(|e| e.iter().any(Option::is_some))
+        else {
             return Ok(None);
         };
-        if blocks.low.iter().all(Option::is_none) {
-            return Ok(None);
-        }
         let cache_key = self.cache_key(Kind::Low, key);
         COEFFICIENTS
             .get_or_compute(cache_key, || {
                 let area = self.block_area();
                 let mut out = vec![0i16; 3 * area];
-                for (colour, extent) in blocks.low.iter().enumerate() {
+                for (colour, extent) in extents.iter().enumerate() {
                     let target = &mut out[colour * area..(colour + 1) * area];
                     self.decode(*extent, 1, target)?;
                 }
@@ -388,7 +403,7 @@ impl Reader {
             x: key.x / 2,
             y: key.y / 2,
         };
-        if self.layout.tile(parent).is_none() {
+        if !self.layout.exists(parent) {
             return Ok(None);
         }
         Ok(Some(Low::Parent {
@@ -422,7 +437,7 @@ impl Reader {
                 x: x as u32,
                 y: y as u32,
             };
-            if self.layout.tile(neighbour).is_none() {
+            if !self.layout.exists(neighbour) {
                 continue;
             }
             *contribution = Some(Contribution {
@@ -495,24 +510,16 @@ impl Reader {
     }
 
     fn associated(&self, name: &str) -> Option<&header::Associated> {
-        match name {
-            "label" => self.label.as_ref(),
-            "macro" => self.macro_image.as_ref(),
-            _ => None,
-        }
+        self.images
+            .iter()
+            .find(|(kind, _)| *kind == name)
+            .map(|(_, image)| image)
     }
 }
 
 impl Drop for Reader {
     fn drop(&mut self) {
         COEFFICIENTS.remove_slide(self.slide);
-    }
-}
-
-fn clone_associated(image: &header::Associated) -> header::Associated {
-    header::Associated {
-        jpeg: image.jpeg.clone(),
-        icc_profile: image.icc_profile.clone(),
     }
 }
 
@@ -580,7 +587,7 @@ impl RasterReader for Reader {
                     x: column as u32,
                     y: row as u32,
                 };
-                if self.layout.tile(key).is_none() {
+                if !self.layout.exists(key) {
                     continue; // no image data
                 }
                 let tile = self.rgb_tile(key)?;

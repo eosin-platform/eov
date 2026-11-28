@@ -87,17 +87,31 @@ fn size_of(value: &Coefficients) -> usize {
     value.len() * std::mem::size_of::<i16>() + 64
 }
 
+/// Smallest capacity of the cache, whatever eov's cache settings are: a
+/// view of a level and the tiles around it need most of this.
+const MIN_CAPACITY: usize = 256 << 20;
+
 pub(crate) struct CoefficientCache {
     inner: Mutex<Inner>,
-    capacity: usize,
+    /// Bytes, or (`None`) as large as eov's cache of decoded tiles, at
+    /// least [`MIN_CAPACITY`].
+    capacity: Option<usize>,
 }
 
 impl CoefficientCache {
-    pub(crate) fn new(capacity: usize) -> Self {
+    pub(crate) fn new(capacity: Option<usize>) -> Self {
         Self {
             inner: Mutex::new(Inner::default()),
             capacity,
         }
+    }
+
+    /// The capacity now (eov's cache settings can change while it runs).
+    fn capacity(&self) -> usize {
+        self.capacity.unwrap_or_else(|| {
+            crate::ome_tiff::cache::capacity_for(crate::wsi::openslide_cache_capacity())
+                .max(MIN_CAPACITY)
+        })
     }
 
     /// The entry `key`, from the cache or computed by `compute` (by this
@@ -107,6 +121,8 @@ impl CoefficientCache {
         key: Key,
         compute: impl FnOnce() -> Result<Vec<i16>>,
     ) -> Result<Coefficients> {
+        // Read before locking: it locks eov's cache settings.
+        let capacity = self.capacity();
         let cell = {
             let mut inner = self.inner.lock();
             inner.clock += 1;
@@ -143,7 +159,7 @@ impl CoefficientCache {
                             used,
                         },
                     );
-                    self.evict(&mut inner);
+                    Self::evict(&mut inner, capacity);
                 }
                 Ok(Arc::clone(value))
             }
@@ -159,8 +175,8 @@ impl CoefficientCache {
 
     /// Drops the least recently used entries down to 7/8 of the capacity,
     /// once the cache is over it.
-    fn evict(&self, inner: &mut Inner) {
-        if inner.bytes <= self.capacity {
+    fn evict(inner: &mut Inner, capacity: usize) {
+        if inner.bytes <= capacity {
             return;
         }
         let mut by_age: Vec<(u64, Key)> = inner
@@ -172,7 +188,7 @@ impl CoefficientCache {
             })
             .collect();
         by_age.sort_unstable_by_key(|(used, _)| *used);
-        let target = self.capacity - self.capacity / 8;
+        let target = capacity - capacity / 8;
         for (_, key) in by_age {
             if inner.bytes <= target {
                 break;
@@ -203,12 +219,9 @@ impl CoefficientCache {
 }
 
 /// The cache of every iSyntax slide, as large as eov's cache of decoded
-/// tiles.
-pub(crate) static COEFFICIENTS: LazyLock<CoefficientCache> = LazyLock::new(|| {
-    CoefficientCache::new(crate::ome_tiff::cache::capacity_for(
-        crate::wsi::openslide_cache_capacity(),
-    ))
-});
+/// tiles (at least [`MIN_CAPACITY`]).
+pub(crate) static COEFFICIENTS: LazyLock<CoefficientCache> =
+    LazyLock::new(|| CoefficientCache::new(None));
 
 #[cfg(test)]
 mod tests {
@@ -227,7 +240,7 @@ mod tests {
 
     #[test]
     fn computes_once_evicts_and_forgets_failures() {
-        let cache = CoefficientCache::new(10 * (1000 * 2 + 64));
+        let cache = CoefficientCache::new(Some(10 * (1000 * 2 + 64)));
         let computed = AtomicUsize::new(0);
         let compute = || {
             computed.fetch_add(1, Ordering::Relaxed);

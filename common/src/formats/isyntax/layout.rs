@@ -41,14 +41,8 @@ pub(crate) struct Extent {
     pub size: u64,
 }
 
-/// The codeblocks of one tile, per colour (Y, Co, Cg).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct TileBlocks {
-    /// High-pass coefficients (HL, LH, HH).
-    pub high: [Option<Extent>; 3],
-    /// LL coefficients (coarsest scale only).
-    pub low: [Option<Extent>; 3],
-}
+/// A tile's codeblocks of one kind, per colour (Y, Co, Cg).
+pub(crate) type Extents = [Option<Extent>; 3];
 
 /// A tile: its scale and position in that scale's grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -72,8 +66,10 @@ pub(crate) struct Layout {
     /// Tiles of scale 0 across and down.
     pub grid_width: u64,
     pub grid_height: u64,
-    /// The tiles that have codeblocks.
-    pub tiles: HashMap<TileKey, TileBlocks>,
+    /// The high-pass codeblocks (HL, LH and HH bands) of the tiles.
+    pub high: HashMap<TileKey, Extents>,
+    /// The LL codeblocks of the coarsest scale's tiles.
+    pub low: HashMap<TileKey, Extents>,
     /// Codeblocks listed for a tile and colour that already had one (the
     /// later one is used, as in libisyntax).
     pub duplicates: usize,
@@ -93,8 +89,26 @@ impl Layout {
         (self.grid_width >> scale, self.grid_height >> scale)
     }
 
-    pub(crate) fn tile(&self, key: TileKey) -> Option<&TileBlocks> {
-        self.tiles.get(&key)
+    /// Whether the tile has codeblocks (else there is no image data there).
+    pub(crate) fn exists(&self, key: TileKey) -> bool {
+        self.high.contains_key(&key) || self.low.contains_key(&key)
+    }
+
+    /// Every tile that has codeblocks.
+    pub(crate) fn tiles(&self) -> impl Iterator<Item = TileKey> + '_ {
+        self.high
+            .keys()
+            .chain(self.low.keys().filter(|key| !self.high.contains_key(key)))
+            .copied()
+    }
+
+    pub(crate) fn tile_count(&self) -> usize {
+        self.high.len()
+            + self
+                .low
+                .keys()
+                .filter(|key| !self.high.contains_key(key))
+                .count()
     }
 }
 
@@ -360,7 +374,8 @@ pub(crate) fn read(header: &Header, file: &PositionalFile, name: &str) -> Result
         extents.extend(listed.iter().filter_map(|block| block.extent));
     }
 
-    let mut tiles: HashMap<TileKey, TileBlocks> = HashMap::new();
+    let mut high: HashMap<TileKey, Extents> = HashMap::new();
+    let mut low: HashMap<TileKey, Extents> = HashMap::new();
     let mut duplicates = 0;
     for ((block, key), extent) in listed.iter().zip(&placed).zip(extents) {
         if extent.size > EMPTY_CODEBLOCK_BYTES {
@@ -381,13 +396,12 @@ pub(crate) fn read(header: &Header, file: &PositionalFile, name: &str) -> Result
                 )));
             }
         }
-        let entry = tiles.entry(*key).or_default();
-        let slot = if block.low {
-            &mut entry.low[block.colour as usize]
+        let entry = if block.low {
+            low.entry(*key).or_default()
         } else {
-            &mut entry.high[block.colour as usize]
+            high.entry(*key).or_default()
         };
-        if slot.replace(extent).is_some() {
+        if entry[block.colour as usize].replace(extent).is_some() {
             duplicates += 1;
         }
     }
@@ -401,7 +415,8 @@ pub(crate) fn read(header: &Header, file: &PositionalFile, name: &str) -> Result
         height,
         grid_width,
         grid_height,
-        tiles,
+        high,
+        low,
         duplicates,
     })
 }
