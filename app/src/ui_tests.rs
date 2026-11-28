@@ -832,6 +832,83 @@ fn escape_closes_dialogs_and_menus_even_when_the_slide_had_the_keyboard() {
     });
 }
 
+/// A closed context menu takes no presses, not even where it was opened (its
+/// top left corner, which Slint takes for inside its 0 px Flickable): they
+/// would run its first item, or keep the next right-click from opening it.
+#[test]
+fn a_closed_context_menu_takes_no_presses() {
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    crate::test_support::run_on_slint_ui_test_thread(|| {
+        let ui = window();
+        let (commands, tick) = counter();
+        ui.on_context_menu_command(move |_| tick());
+        let item = |id: &str, label: &str| crate::ContextMenuItem {
+            id: id.into(),
+            label: label.into(),
+            icon: "".into(),
+            shortcut: "".into(),
+            enabled: true,
+            separator_after: false,
+        };
+        let (x, y) = (400.0, 300.0);
+        // As the viewport opens it, where it was right-clicked.
+        let open = || {
+            ui.set_context_menu_tab_id(-1);
+            ui.set_context_menu_series_path("".into());
+            ui.set_context_menu_items(ModelRc::from(Rc::new(VecModel::from(vec![
+                item("copy", "Copy Image"),
+                item("rotate", "Rotate Right"),
+            ]))));
+            ui.set_context_menu_x(x);
+            ui.set_context_menu_y(y);
+            ui.set_context_menu_visible(true);
+            settle(&ui);
+        };
+        let click = |x: f32, y: f32, button: PointerEventButton| {
+            let position = slint::LogicalPosition::new(x, y);
+            for event in [
+                WindowEvent::PointerMoved { position },
+                WindowEvent::PointerPressed { position, button },
+                WindowEvent::PointerReleased { position, button },
+            ] {
+                ui.window().dispatch_event(event);
+                settle(&ui);
+            }
+        };
+        let items = || ElementHandle::find_by_accessible_label(&ui, "Copy Image").count();
+        let closes: [(&str, &dyn Fn()); 3] = [
+            ("an item", &|| {
+                find(&ui, AccessibleRole::Button, "Rotate Right")
+                    .mock_single_click(PointerEventButton::Left);
+                settle(&ui);
+            }),
+            ("a click outside", &|| {
+                click(100.0, 1500.0, PointerEventButton::Left)
+            }),
+            ("Escape", &|| key(&ui, Key::Escape)),
+        ];
+        for (how, close) in closes {
+            open();
+            assert_eq!(items(), 1, "{how}: the open menu has its items");
+            close();
+            assert!(!ui.get_context_menu_visible(), "{how} closes the menu");
+            assert_eq!(items(), 0, "{how}: a closed menu has no items");
+            let before = commands.get();
+            for button in [PointerEventButton::Left, PointerEventButton::Right] {
+                click(x, y, button);
+            }
+            assert_eq!(commands.get(), before, "{how}: a press where it was");
+        }
+        // It opens again there, and its items work.
+        open();
+        let before = commands.get();
+        click(x + 20.0, y + 10.0, PointerEventButton::Left);
+        assert_eq!(commands.get(), before + 1);
+        assert!(!ui.get_context_menu_visible());
+        ui.hide().unwrap();
+    });
+}
+
 #[test]
 fn enter_does_the_default_action() {
     use slint::platform::Key;

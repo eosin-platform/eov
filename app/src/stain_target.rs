@@ -5,8 +5,10 @@
 //! for the viewer and for `eov dataset patches --stain-target`.
 //!
 //! The target in use is kept in `<data>/stain-target.json` and applies to
-//! every pane with stain normalisation on. A target file is the
-//! [`StainEstimate`] it came from with a name and when it was made:
+//! every pane with stain normalisation on, and to exported images and
+//! copied views that normalise ([`crate::color::normalization_target`]).
+//! A target file is the [`StainEstimate`] it came from with a name and when
+//! it was made:
 //!
 //! ```json
 //! {"format": "eov-stain-target", "version": 1, "name": "Reference H&E (S21-123)",

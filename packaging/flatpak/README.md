@@ -102,6 +102,9 @@ flatpak build-bundle repo eov.flatpak io.eosin.eov stable
 
 ## Notes
 
+- Copying to the clipboard needs no X11 access under Wayland: eov sets the
+  clipboard through its window's own Wayland connection
+  (`app/src/clipboard/wayland.rs`), as Wayland programs do.
 - If this project ever carries local OpenSlide patches, those patches must be
   made available under LGPL-2.1 terms. The OpenSlide source of each release is
   also published with the release (`openslide-<commit>-source.tar.gz`).

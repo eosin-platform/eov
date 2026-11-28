@@ -649,24 +649,13 @@ msgstr "Afbeelding van het weergavegebied naar het klembord gekopieerd"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"De Flatpak kan onder Wayland nog geen afbeeldingen op het klembord plaatsen. "
-"Met Afbeelding exporteren (Ctrl+E) slaat u de weergave in plaats daarvan op "
-"in een bestand."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr ""
 "Met Afbeelding exporteren (Ctrl+E) slaat u de weergave in plaats daarvan op "
 "in een bestand."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "Kan de afbeelding niet naar het klembord kopiëren"
 

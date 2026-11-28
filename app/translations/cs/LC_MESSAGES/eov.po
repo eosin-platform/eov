@@ -664,23 +664,13 @@ msgstr "Obraz zobrazovací plochy byl zkopírován do schránky"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"Verze Flatpak zatím pod Waylandem nemůže vkládat obrázky do schránky. Místo "
-"toho uložte zobrazení do souboru příkazem „Exportovat obrázek“ (Ctrl+E)."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr ""
 "Místo toho uložte zobrazení do souboru příkazem „Exportovat "
 "obrázek“ (Ctrl+E)."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "Obrázek nelze zkopírovat do schránky"
 

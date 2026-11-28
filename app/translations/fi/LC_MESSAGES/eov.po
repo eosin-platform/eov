@@ -638,21 +638,11 @@ msgstr "Katselualueen kuva kopioitu leikepöydälle"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"Flatpak-versio ei vielä voi kopioida kuvia leikepöydälle Waylandissa. "
-"Komento ”Vie kuva” (Ctrl+E) tallentaa näkymän sen sijaan tiedostoon."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "Komento ”Vie kuva” (Ctrl+E) tallentaa näkymän sen sijaan tiedostoon."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "Kuvaa ei voitu kopioida leikepöydälle"
 

@@ -612,22 +612,12 @@ msgstr "ビューポートの画像をクリップボードにコピーしまし
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"Flatpak 版は Wayland 環境ではまだ画像をクリップボードにコピーできません。代わ"
-"りに「画像をエクスポート」（Ctrl+E）で表示をファイルに保存できます。"
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr ""
 "代わりに「画像をエクスポート」（Ctrl+E）で表示をファイルに保存できます。"
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "画像をクリップボードにコピーできませんでした"
 

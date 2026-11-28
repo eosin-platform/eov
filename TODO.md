@@ -7,9 +7,6 @@ lists every finding and §14 feature; regenerate it after a change with
 
 ## Open features
 
-- **SH-10:** Copy View cannot put images on the clipboard in the Flatpak
-  under Wayland. Either enable arboard's `wayland-data-control` feature
-  (its crates were not available offline) or give the Flatpak X11 access.
 - **Formats eov reads itself** (`common/src/formats`: Olympus VSI, Leica
   LIF, Philips iSyntax, Zeiss CZI fluorescence, multi-focal DICOM and the
   other focal planes of NDPI and VMS slides), what is left:
@@ -113,20 +110,8 @@ lists every finding and §14 feature; regenerate it after a change with
   - The intended-use statement keeps "not for primary diagnosis" (regulatory
     wording); translators were told it means eov must not be used to make a
     diagnosis. Decide whether the English should say "not for diagnosis".
-- **Exports ignore a custom stain target:** with stain normalisation on,
-  panes use the target chosen in the Stain Target menu, but exports always
-  normalise to the reference H&E (`export_dialog.rs` `build_request` never
-  sets `color.target`), although the Stain Target notice says exports
-  follow. Found during localisation; not fixed.
 - **Found while testing the localisation, not caused by it (not fixed; the
   build from before the localisation behaves the same):**
-  - The tab context menu stops opening. After a plugin's sidebar was closed
-    with its own toolbar button, or Slide Information, the Messages panel,
-    Save a Copy, Dataset export or the Plugins panel was closed with
-    Escape, right-clicking the tab shows nothing, and the next left click
-    on the tab closes the slide, as if an invisible menu's Close item took
-    the click. Opening and closing the slide's own context menu makes the
-    tab menu work once more. The cause was not found.
   - The "Region of interest" hover tooltip stays on screen when the pointer
     leaves the viewport straight from an ROI; after Ctrl+W it is still
     drawn over the home screen.
@@ -149,7 +134,14 @@ lists every finding and §14 feature; regenerate it after a change with
 - **Platforms:** Windows and macOS builds and behaviour, including the
   system language detection, the CJK font choice and the language of
   native file dialogs there. The GUI was only run under X11 in nested
-  Xephyr servers; it was not run live on Wayland.
+  Xephyr servers, and for the Wayland clipboard in a headless GNOME Shell;
+  it was not run live on a Wayland desktop.
+- **Wayland clipboard (SH-10):** checked under GNOME Shell 46 only, with a
+  native build run without X11 as the Flatpak is (Copy View and Copy Path,
+  pasted into GTK 4). A copy refused for want of keyboard focus was checked
+  with the worker alone, on a connection without a window, not in the
+  window. Not checked inside the Flatpak itself, nor on KDE Plasma or
+  wlroots compositors (Sway, Hyprland), which check the input serial.
 - **Screen reader:** no real one (Orca) was run. Accessibility was checked
   through Slint's testing backend. eov is built without Slint's
   `accessibility` feature (app/Cargo.toml; Cargo.lock has no AccessKit), so

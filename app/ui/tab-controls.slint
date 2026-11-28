@@ -997,9 +997,16 @@ export component ContextMenu inherits Rectangle {
     /// Wider menus elide their items (the window gives its width).
     in property <length> width-limit: 100000px;
     callback item-clicked(string);
+    // A closed menu has no items. They would be hidden, but not out of the
+    // pointer's reach: a closed menu is a 0 px Flickable where it was last
+    // open, and Slint 1.19 takes that point (its top left corner, where the
+    // pointer opened it) for inside and passes a press there on to them.
+    // The press ran the first item, or kept a right-click from opening the
+    // menu.
+    property <[ContextMenuItem]> shown-items: root.is-visible ? root.items : [];
     /// As wide as the widest item, and 240 px at least.
     out property <length> menu-width: min(root.width-limit, max(240px, item-list.preferred-width));
-    property <length> content-height: items.length * 28px;
+    property <length> content-height: shown-items.length * 28px;
     // Right to left, every item keeps the room of the widest key: the
     // labels, aligned at the start (right), then share one edge, while the
     // keys stay in their column at the right, as left to right.
@@ -1037,7 +1044,7 @@ export component ContextMenu inherits Rectangle {
         visible: false;
 
         key-widths := VerticalLayout {
-            for item in root.items: Text {
+            for item in root.shown-items: Text {
                 text: Locale.isolate(item.shortcut);
                 font-size: Locale.text-size(11px);
                 accessible-role: none;
@@ -1049,7 +1056,7 @@ export component ContextMenu inherits Rectangle {
         content-height: root.content-height;
 
         item-list := VerticalLayout {
-            for item in items: Rectangle {
+            for item in root.shown-items: Rectangle {
                 height: 28px;
                 background: item-touch.has-hover && item.enabled ? Theme.context-menu-hover : transparent;
                 // Slint has no menu-item role: items are buttons, the chosen

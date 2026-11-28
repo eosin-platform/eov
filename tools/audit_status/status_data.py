@@ -96,7 +96,7 @@ S = {
  "SH-7": ("F", "3b5904d", ""),
  "SH-8": ("F", "3b5904d 6f0e048", "Single instance, `eov://` deep links and OS file associations."),
  "SH-9": ("F", "81ee8b7", "winit does not deliver drops on Wayland; the limitation and the alternatives are documented."),
- "SH-10": ("P", "bbe4d29 38a5911", "The UI no longer freezes, and a failed copy says what to do instead. Copying images in the Flatpak under Wayland still needs arboard's `wayland-data-control` feature (its crates were not available offline) or X11 access in the Flatpak manifest."),
+ "SH-10": ("F", "bbe4d29 38a5911 e6da39c", "The UI no longer freezes, and a failed copy says what to do instead. On Wayland eov copies through its window's own connection (`wl_data_device`), so the Flatpak needs no X11 for Copy View or the text copies; GNOME offers no data-control protocol, which arboard's `wayland-data-control` feature would have needed."),
  "SH-11": ("F", "de3a598 2cedb1b", ""),
  "SH-12": ("F", "1b61d70", ""),
  "SH-13": ("F", "34ba416 383b52c", "`--safe-mode`; a plugin that panics is quarantined."),

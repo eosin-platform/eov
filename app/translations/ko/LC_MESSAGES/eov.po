@@ -603,21 +603,11 @@ msgstr "뷰포트 이미지를 클립보드에 복사했습니다"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"Flatpak에서는 아직 Wayland 환경의 클립보드에 이미지를 넣을 수 없습니다. 대신 "
-"이미지 내보내기(Ctrl+E)로 화면을 파일로 저장하세요."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "대신 이미지 내보내기(Ctrl+E)로 화면을 파일로 저장하세요."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "이미지를 클립보드에 복사할 수 없습니다"
 

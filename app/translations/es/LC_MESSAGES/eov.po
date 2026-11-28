@@ -645,21 +645,11 @@ msgstr "Imagen del área de visualización copiada al portapapeles"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"El Flatpak todavía no puede copiar imágenes al portapapeles en Wayland. En "
-"su lugar, “Exportar imagen” (Ctrl+E) guarda la vista en un archivo."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "En su lugar, “Exportar imagen” (Ctrl+E) guarda la vista en un archivo."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "No se pudo copiar la imagen al portapapeles"
 

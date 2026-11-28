@@ -650,22 +650,11 @@ msgstr "Image de la zone d'affichage copiée dans le Presse-papiers"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"Sous Wayland, la version Flatpak ne peut pas encore placer d'images dans le "
-"Presse-papiers. Exporter l'image (Ctrl+E) enregistre plutôt la vue dans un "
-"fichier."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "Exporter l'image (Ctrl+E) enregistre plutôt la vue dans un fichier."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "Impossible de copier l'image dans le Presse-papiers"
 

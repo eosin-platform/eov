@@ -12,6 +12,9 @@
 //! ([`crate::color::slide_fit`], asked for when the export is set up):
 //! previews show the slide un-normalised while it runs, exports and copies
 //! wait for it on their thread, and a fit that failed is not tried again.
+//! Like the panes, previews, exports and copies map the slide onto the
+//! stain target in use when they start
+//! ([`crate::color::normalization_target`]).
 //!
 //! A slide with a usable ICC profile is exported colour-managed (converted
 //! to sRGB, the file says so) like the viewer shows it, unless the dialog's
@@ -56,7 +59,7 @@ use eov_common::overlay::{
     Canvas, CapStyle, Corner, FontArc, LabelStyle, OverlayColor, OverlayItem, ScaleBarStyle,
     StrokeStyle, embedded_font,
 };
-use eov_common::stain::StainFitMethod;
+use eov_common::stain::{NormalizationTarget, StainFitMethod};
 use eov_common::{
     ExportSettings, FilteringMode, MeasurementUnit, RgbaImageData, StainNormalization, TileCache,
     TileManager, Viewport, WsiFile,
@@ -90,8 +93,8 @@ struct Dialog {
     preview_running: bool,
     /// Progress timers of running exports, by job id.
     progress_timers: HashMap<String, Timer>,
-    /// The slide's stain fit (or colour profile) finished since the preview
-    /// was rendered.
+    /// The slide's stain fit (or colour profile) finished, or the stain
+    /// target changed, since the preview was rendered.
     preview_stale: bool,
 }
 
@@ -122,6 +125,10 @@ struct Capture {
     /// The slide's stain fit for the settings' normalisation, as the viewer
     /// has it (see [`build_request`]).
     fit: Option<(StainFitMethod, SlideFit)>,
+    /// The stain target in use when the export started, which the slide
+    /// is normalised onto as in the panes; `None` for Macenko's reference
+    /// H&E, and when the settings do not normalise.
+    stain_target: Option<NormalizationTarget>,
     /// The slide's colour profile, converted when the settings say so.
     color_profile: Option<Arc<DisplayTransform>>,
     /// The viewer's pixel view: exports above 1:1 show pixels as squares.
@@ -158,11 +165,14 @@ fn capture(
         })
         .filter(|layer| pane_uid.is_none_or(|uid| layer.shown_in(uid)))
         .collect();
+    let color = legacy_settings(settings).color_settings();
     // Starts the viewer's fit of the slide if nobody has.
-    let fit = legacy_settings(settings)
-        .color_settings()
+    let fit = color
         .required_estimate()
         .map(|method| (method, crate::color::slide_fit(file_id, &file.wsi, method)));
+    let stain_target = color
+        .normalization
+        .and_then(|_| crate::color::normalization_target());
     let color_profile = match crate::color::slide_profile(file_id, &file.wsi) {
         crate::color::SlideProfile::Ready(transform) => Some(transform),
         _ => None,
@@ -180,6 +190,7 @@ fn capture(
         unit: pane_state.hud.measurement_unit,
         layers,
         fit,
+        stain_target,
         color_profile,
         pixel_view: state.pixel_view,
     })
@@ -837,10 +848,10 @@ fn shortfall(report: &ExportReport) -> Option<String> {
     })
 }
 
-/// Builds the request for `capture` at `dpi` with `settings`' processing.
-/// A stain fit still running is waited for when `wait_for_fit` says how to
-/// cancel (exports, copies); previews (`None`) show the slide un-normalised
-/// meanwhile, and say so.
+/// Builds the request for `capture` at `dpi` with `settings`' processing,
+/// normalising onto the captured stain target. A stain fit still running is
+/// waited for when `wait_for_fit` says how to cancel (exports, copies);
+/// previews (`None`) show the slide un-normalised meanwhile, and say so.
 fn build_request(
     capture: &Capture,
     settings: &SlintExportSettings,
@@ -849,6 +860,9 @@ fn build_request(
 ) -> ExportRequest {
     let legacy = legacy_settings(settings);
     let mut color = legacy.color_settings();
+    if color.normalization.is_some() {
+        color.target = capture.stain_target.clone();
+    }
     let fit = match &capture.fit {
         Some((method, SlideFit::Pending)) => match wait_for_fit {
             Some(cancelled) => crate::color::await_slide_fit(&capture.wsi, *method, cancelled),
@@ -1215,8 +1229,20 @@ pub(crate) fn slide_colors_changed(file_ids: &[i32]) {
     });
 }
 
-/// Renders the preview again after [`slide_colors_changed`] (UI thread,
-/// no state lock held).
+/// The stain target changed: the open dialog's preview renders again with
+/// the new one (see [`refresh_stale_preview`]). Its Export captures the
+/// target afresh anyway.
+pub(crate) fn stain_target_changed() {
+    DIALOG.with(|dialog| {
+        let mut dialog = dialog.borrow_mut();
+        if dialog.target.is_some() {
+            dialog.preview_stale = true;
+        }
+    });
+}
+
+/// Renders the preview again after [`slide_colors_changed`] or
+/// [`stain_target_changed`] (UI thread, no state lock held).
 pub(crate) fn refresh_stale_preview(
     ui: &AppWindow,
     state: &Arc<RwLock<AppState>>,
@@ -1588,21 +1614,9 @@ fn copied_notice(copied: bool) {
                 None,
             );
         } else {
-            // The Flatpak has no X11 under Wayland, and eov's clipboard
-            // needs it for images (SH-10).
-            let flatpak_wayland = std::env::var_os("FLATPAK_ID").is_some()
-                && std::env::var_os("WAYLAND_DISPLAY").is_some();
-            let detail = if flatpak_wayland {
-                // Translators: "Export Image" is the menu item, Ctrl+E its
-                // key.
-                tr!(
-                    "The Flatpak cannot put images on the clipboard under Wayland yet. Export Image (Ctrl+E) saves the view to a file instead."
-                )
-            } else {
-                // Translators: "Export Image" is the menu item, Ctrl+E its
-                // key.
-                tr!("Export Image (Ctrl+E) saves the view to a file instead.")
-            };
+            // Translators: "Export Image" is the menu item, Ctrl+E its
+            // key.
+            let detail = tr!("Export Image (Ctrl+E) saves the view to a file instead.");
             host.notify(
                 NotifyLevel::Error,
                 &tr!("Could not copy the image to the clipboard"),
@@ -1739,6 +1753,7 @@ mod tests {
             unit: MeasurementUnit::Um,
             layers: store.file_layers(1).layers,
             fit: None,
+            stain_target: None,
             color_profile: None,
             pixel_view: false,
         };
@@ -1812,6 +1827,7 @@ mod tests {
                 StainFitMethod::Macenko,
                 SlideFit::Failed("no tissue to fit".into()),
             )),
+            stain_target: None,
             color_profile: None,
             pixel_view: false,
         };
@@ -1833,6 +1849,127 @@ mod tests {
         captured.fit = Some((StainFitMethod::Macenko, SlideFit::Pending));
         let preview = build_request(&captured, &settings, 96.0, None);
         assert!(preview.processing.summary().normalization_pending);
+    }
+
+    /// With stain normalisation on, exports, previews and copies map the
+    /// slide onto the stain target in use, as the panes do; without one,
+    /// onto Macenko's reference H&E.
+    #[test]
+    fn exports_normalise_onto_the_stain_target_in_use() {
+        use eov_common::stain::{StainEstimateOptions, estimate_stain_from_rgba};
+
+        // The fit of tissue stained with `hematoxylin` and `eosin` (optical
+        // densities) in varying amounts (nuclei, stroma, cytoplasm), on
+        // glass.
+        let fit = |hematoxylin: [f32; 3], eosin: [f32; 3]| {
+            let mut rgba = Vec::new();
+            for i in 0..30_000u32 {
+                let t = (i % 97) as f32 / 96.0;
+                let u = (i % 89) as f32 / 88.0;
+                let (h, e) = match i % 10 {
+                    0..=2 => (0.6 + t, 0.15 * u),
+                    3..=7 => (0.12 * t, 0.3 + 0.7 * u),
+                    _ => (0.2 + 0.6 * t, 0.2 + 0.6 * u),
+                };
+                for c in 0..3 {
+                    let od = hematoxylin[c] * h + eosin[c] * e;
+                    rgba.push((245.0 * (-od).exp()).round() as u8);
+                }
+                rgba.push(255);
+            }
+            rgba.extend([245, 245, 245, 255].repeat(10_000));
+            let estimate = estimate_stain_from_rgba(
+                &[&rgba],
+                StainFitMethod::Macenko,
+                &StainEstimateOptions::default(),
+            );
+            assert!(!estimate.is_fallback(), "{:?}", estimate.fallback);
+            estimate
+        };
+        let slide_fit = Arc::new(fit([0.65, 0.70, 0.29], [0.07, 0.99, 0.11]));
+        // Another site's staining, bluer and pinker.
+        let target =
+            NormalizationTarget::from_estimate(&fit([0.80, 0.55, 0.25], [0.20, 0.90, 0.40]));
+
+        let dir = tempfile::tempdir().unwrap();
+        let slide = dir.path().join("slide.tif");
+        let tissue = [150, 90, 160];
+        eov_common::test_support::write_tiled_tiff(&slide, 256, 256, 256, |_, _| tissue).unwrap();
+        let mut captured = Capture {
+            file_id: 1,
+            tile_file_id: 1,
+            wsi: WsiFile::open(&slide).unwrap(),
+            file_name: "slide.tif".to_string(),
+            viewport: Viewport::new(128.0, 128.0, 256.0, 256.0),
+            tile_cache: Arc::new(TileCache::with_limits(16, 16 << 20)),
+            roi: None,
+            measurements: Vec::new(),
+            calibration: Calibration::new(None, None),
+            unit: MeasurementUnit::Um,
+            layers: Vec::new(),
+            fit: Some((
+                StainFitMethod::Macenko,
+                SlideFit::Ready(Arc::clone(&slide_fit)),
+            )),
+            stain_target: Some(target.clone()),
+            color_profile: None,
+            pixel_view: false,
+        };
+        let settings = SlintExportSettings {
+            dpi: 96,
+            gamma: 1.0,
+            contrast: 1.0,
+            deconv_hematoxylin_intensity: 1.0,
+            deconv_hematoxylin_visible: true,
+            deconv_eosin_intensity: 1.0,
+            deconv_eosin_visible: true,
+            stain_normalization: SlintStainNormalization::Macenko,
+            format: SlintExportFormat::Png,
+            ..Default::default()
+        };
+        // The colour a pane normalising onto `target` shows the tissue in
+        // (`color::hud_color_settings`).
+        let pane = |target: Option<NormalizationTarget>| {
+            let mut color = legacy_settings(&settings).color_settings();
+            color.target = target;
+            color.pipeline(Some(&slide_fit)).color_pixel(tissue)
+        };
+        let onto_target = pane(Some(target));
+        let onto_reference = pane(None);
+        assert_ne!(onto_target, onto_reference, "the target changes colours");
+        let exported = |captured: &Capture, name: &str| {
+            let path = dir.path().join(name);
+            run_export(
+                captured,
+                &settings,
+                &path,
+                ExportFormat::Png,
+                &JobControl::new(),
+            )
+            .unwrap();
+            image::open(&path).unwrap().to_rgb8().get_pixel(64, 64).0
+        };
+
+        assert_eq!(exported(&captured, "target.png"), onto_target);
+        let preview = build_request(&captured, &settings, 96.0, None);
+        assert_eq!(preview.processing.color_pixel(tissue), onto_target);
+        let copy = build_request(&captured, &settings, 96.0, Some(&|| false));
+        assert_eq!(copy.processing.color_pixel(tissue), onto_target);
+
+        captured.stain_target = None;
+        assert_eq!(exported(&captured, "reference.png"), onto_reference);
+    }
+
+    /// A new stain target renders the open dialog's preview again.
+    #[test]
+    fn a_new_stain_target_renders_the_preview_again() {
+        let stale = || DIALOG.with(|dialog| dialog.borrow().preview_stale);
+        stain_target_changed();
+        assert!(!stale(), "no dialog is open");
+        DIALOG.with(|dialog| dialog.borrow_mut().target = Some((PaneId(0), 1)));
+        stain_target_changed();
+        assert!(stale());
+        DIALOG.with(|dialog| *dialog.borrow_mut() = Dialog::default());
     }
 
     /// A slide with a profile exports converted to sRGB (and says so), or,
@@ -1859,6 +1996,7 @@ mod tests {
             unit: MeasurementUnit::Um,
             layers: Vec::new(),
             fit: None,
+            stain_target: None,
             color_profile: Some(Arc::clone(&transform)),
             pixel_view: false,
         };
@@ -1967,6 +2105,7 @@ mod tests {
             unit: MeasurementUnit::Um,
             layers: store.file_layers(1).layers,
             fit: None,
+            stain_target: None,
             color_profile: None,
             pixel_view: false,
         };
@@ -2186,6 +2325,7 @@ mod tests {
             unit: MeasurementUnit::Um,
             layers,
             fit: None,
+            stain_target: None,
             color_profile: None,
             pixel_view: false,
         }
