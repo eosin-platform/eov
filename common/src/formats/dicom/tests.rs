@@ -1,0 +1,1582 @@
+//! Tests of the DICOM reader with small series built in the tests.
+
+use super::part10::{Tag, tag, tags};
+use super::*;
+use crate::wsi::source::Region;
+use crate::{AlphaMode, WsiFile};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+const WSI: &str = "1.2.840.10008.5.1.4.1.1.77.1.6";
+const JPEG: &str = "1.2.840.10008.1.2.4.50";
+const EXPLICIT: &str = "1.2.840.10008.1.2.1";
+const IMPLICIT: &str = "1.2.840.10008.1.2";
+const JPEG2000: &str = "1.2.840.10008.1.2.4.90";
+
+// ---------------------------------------------------------------------------
+// A small Part 10 writer.
+// ---------------------------------------------------------------------------
+
+/// The value of an element to write.
+#[derive(Clone)]
+enum Content {
+    Bytes(Vec<u8>),
+    Items(Vec<Data>),
+}
+
+/// A data set to write.
+#[derive(Clone, Default)]
+struct Data {
+    elements: BTreeMap<Tag, ([u8; 2], Content)>,
+    /// Write sequences and items with undefined lengths.
+    undefined: bool,
+}
+
+impl Data {
+    fn bytes(&mut self, tag: Tag, vr: &[u8; 2], bytes: Vec<u8>) -> &mut Self {
+        let mut bytes = bytes;
+        if bytes.len() % 2 == 1 {
+            let binary = matches!(vr, b"UI" | b"OB" | b"OW" | b"OV" | b"UN");
+            bytes.push(if binary { 0 } else { b' ' });
+        }
+        self.elements.insert(tag, (*vr, Content::Bytes(bytes)));
+        self
+    }
+
+    fn text(&mut self, tag: Tag, vr: &[u8; 2], text: &str) -> &mut Self {
+        self.bytes(tag, vr, text.as_bytes().to_vec())
+    }
+
+    fn us(&mut self, tag: Tag, values: &[u16]) -> &mut Self {
+        let bytes = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        self.bytes(tag, b"US", bytes)
+    }
+
+    fn ul(&mut self, tag: Tag, value: u32) -> &mut Self {
+        self.bytes(tag, b"UL", value.to_le_bytes().to_vec())
+    }
+
+    fn sl(&mut self, tag: Tag, value: i32) -> &mut Self {
+        self.bytes(tag, b"SL", value.to_le_bytes().to_vec())
+    }
+
+    fn items(&mut self, tag: Tag, items: Vec<Data>) -> &mut Self {
+        self.elements.insert(tag, (*b"SQ", Content::Items(items)));
+        self
+    }
+
+    fn encode(&self, explicit: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (tag, (vr, content)) in &self.elements {
+            match content {
+                Content::Bytes(bytes) => element(&mut out, *tag, *vr, explicit, bytes),
+                Content::Items(items) => {
+                    let mut body = Vec::new();
+                    for item in items {
+                        let data = item.encode(explicit);
+                        body.extend_from_slice(&[0xFE, 0xFF, 0x00, 0xE0]);
+                        if self.undefined {
+                            body.extend_from_slice(&u32::MAX.to_le_bytes());
+                            body.extend_from_slice(&data);
+                            body.extend_from_slice(&[0xFE, 0xFF, 0x0D, 0xE0, 0, 0, 0, 0]);
+                        } else {
+                            body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                            body.extend_from_slice(&data);
+                        }
+                    }
+                    if self.undefined {
+                        header(&mut out, *tag, *vr, explicit, u32::MAX);
+                        out.extend_from_slice(&body);
+                        out.extend_from_slice(&[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]);
+                    } else {
+                        element(&mut out, *tag, *vr, explicit, &body);
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+fn header(out: &mut Vec<u8>, tag: Tag, vr: [u8; 2], explicit: bool, len: u32) {
+    out.extend_from_slice(&((tag >> 16) as u16).to_le_bytes());
+    out.extend_from_slice(&((tag & 0xFFFF) as u16).to_le_bytes());
+    if explicit {
+        out.extend_from_slice(&vr);
+        if matches!(
+            &vr,
+            b"OB" | b"OD" | b"OF" | b"OL" | b"OV" | b"OW" | b"SQ" | b"UC" | b"UN" | b"UR" | b"UT"
+        ) {
+            out.extend_from_slice(&[0, 0]);
+            out.extend_from_slice(&len.to_le_bytes());
+        } else {
+            out.extend_from_slice(&(len as u16).to_le_bytes());
+        }
+    } else {
+        out.extend_from_slice(&len.to_le_bytes());
+    }
+}
+
+fn element(out: &mut Vec<u8>, tag: Tag, vr: [u8; 2], explicit: bool, value: &[u8]) {
+    header(out, tag, vr, explicit, value.len() as u32);
+    out.extend_from_slice(value);
+}
+
+/// How the pixel data of a file to write is encoded.
+#[derive(Clone)]
+enum Pixels {
+    Native(Vec<u8>),
+    /// Frames in fragments of at most this size (0: one fragment).
+    Encapsulated {
+        frames: Vec<Vec<u8>>,
+        table: Table,
+        fragment: usize,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Table {
+    /// An empty Basic Offset Table.
+    None,
+    Basic,
+    Extended,
+}
+
+fn jpeg_frames(frames: Vec<Vec<u8>>) -> Pixels {
+    Pixels::Encapsulated {
+        frames,
+        table: Table::Basic,
+        fragment: 0,
+    }
+}
+
+/// Writes a Part 10 file: the file meta information, `data`, then the
+/// pixels.
+fn write_dicom(path: &Path, syntax: &str, sop_class: &str, data: &Data, pixels: &Pixels) {
+    let sop = data
+        .elements
+        .get(&tags::SOP_INSTANCE_UID)
+        .map(|(_, content)| match content {
+            Content::Bytes(bytes) => String::from_utf8_lossy(bytes)
+                .trim_end_matches([' ', '\0'])
+                .to_string(),
+            Content::Items(_) => String::new(),
+        })
+        .unwrap_or_default();
+    let mut meta = Data::default();
+    meta.bytes(tag(0x0002, 0x0001), b"OB", vec![0, 1]);
+    meta.text(tag(0x0002, 0x0002), b"UI", sop_class);
+    meta.text(tag(0x0002, 0x0003), b"UI", &sop);
+    meta.text(tag(0x0002, 0x0010), b"UI", syntax);
+    meta.text(tag(0x0002, 0x0012), b"UI", "1.2.826.0.1.3680043.10.99.1");
+    let meta = meta.encode(true);
+    let mut out = vec![0u8; 128];
+    out.extend_from_slice(b"DICM");
+    element(
+        &mut out,
+        tag(0x0002, 0x0000),
+        *b"UL",
+        true,
+        &(meta.len() as u32).to_le_bytes(),
+    );
+    out.extend_from_slice(&meta);
+    let explicit = syntax != IMPLICIT;
+
+    let mut data = data.clone();
+    if let Pixels::Encapsulated {
+        frames,
+        table: Table::Extended,
+        ..
+    } = pixels
+    {
+        let mut offset = 0u64;
+        let offsets: Vec<u64> = frames
+            .iter()
+            .map(|frame| {
+                let here = offset;
+                offset += 8 + (frame.len() + frame.len() % 2) as u64;
+                here
+            })
+            .collect();
+        data.bytes(
+            tags::EXTENDED_OFFSET_TABLE,
+            b"OV",
+            offsets.iter().flat_map(|o| o.to_le_bytes()).collect(),
+        );
+    }
+    out.extend_from_slice(&data.encode(explicit));
+
+    match pixels {
+        Pixels::Native(bytes) => {
+            let mut bytes = bytes.clone();
+            if bytes.len() % 2 == 1 {
+                bytes.push(0);
+            }
+            header(
+                &mut out,
+                tags::PIXEL_DATA,
+                *b"OW",
+                explicit,
+                bytes.len() as u32,
+            );
+            out.extend_from_slice(&bytes);
+        }
+        Pixels::Encapsulated {
+            frames,
+            table,
+            fragment,
+        } => {
+            // Each frame: one or more fragments (even sizes).
+            let split = |frame: &[u8]| -> Vec<Vec<u8>> {
+                let mut frame = frame.to_vec();
+                if frame.len() % 2 == 1 {
+                    frame.push(0);
+                }
+                let size = if *fragment == 0 {
+                    frame.len()
+                } else {
+                    *fragment
+                };
+                frame.chunks(size.max(2)).map(<[u8]>::to_vec).collect()
+            };
+            let pieces: Vec<Vec<Vec<u8>>> = frames.iter().map(|frame| split(frame)).collect();
+            let mut offsets: Vec<u32> = Vec::new();
+            let mut position = 0u32;
+            for frame in &pieces {
+                offsets.push(position);
+                position += frame.iter().map(|f| 8 + f.len() as u32).sum::<u32>();
+            }
+            let bot: Vec<u8> = if *table == Table::Basic {
+                offsets.iter().flat_map(|o| o.to_le_bytes()).collect()
+            } else {
+                Vec::new()
+            };
+            header(&mut out, tags::PIXEL_DATA, *b"OB", explicit, u32::MAX);
+            let mut item = |bytes: &[u8]| {
+                out.extend_from_slice(&[0xFE, 0xFF, 0x00, 0xE0]);
+                out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+                out.extend_from_slice(bytes);
+            };
+            item(&bot);
+            for frame in &pieces {
+                for fragment in frame {
+                    item(fragment);
+                }
+            }
+            out.extend_from_slice(&[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]);
+        }
+    }
+    std::fs::write(path, out).unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// A series to write.
+// ---------------------------------------------------------------------------
+
+/// Where a frame of a sparse image lies: column and row (pixels), Z offset
+/// in micrometres, optical path.
+#[derive(Clone)]
+struct Frame {
+    column: i64,
+    row: i64,
+    z: Option<f64>,
+    path: Option<&'static str>,
+}
+
+/// An instance of a series, with its pixels.
+#[derive(Clone)]
+struct Instance {
+    number: u32,
+    syntax: &'static str,
+    flavor: &'static str,
+    size: (u32, u32),
+    tile: (u16, u16),
+    photometric: &'static str,
+    samples: u16,
+    frames: u32,
+    planes: u32,
+    optical_paths: Vec<&'static str>,
+    full: bool,
+    /// Z offset in the shared functional groups (µm).
+    shared_z: Option<f64>,
+    /// Spacing Between Slices (mm).
+    spacing: Option<f64>,
+    pixel_spacing: f64,
+    per_frame: Vec<Frame>,
+    concatenation: Option<(String, u16, u16, u32)>,
+    pixels: Pixels,
+    /// Extra elements.
+    extra: Data,
+    undefined: bool,
+}
+
+const SERIES_UID: &str = "1.2.826.0.1.3680043.10.77.1";
+const STUDY_UID: &str = "1.2.826.0.1.3680043.10.77.2";
+
+impl Instance {
+    /// A VOLUME image of `size` with `tile` tiles, uncompressed RGB.
+    fn volume(number: u32, size: (u32, u32), tile: (u16, u16)) -> Self {
+        Self {
+            number,
+            syntax: EXPLICIT,
+            flavor: "VOLUME",
+            size,
+            tile,
+            photometric: "RGB",
+            samples: 3,
+            frames: 1,
+            planes: 1,
+            optical_paths: vec!["1"],
+            full: true,
+            shared_z: None,
+            spacing: None,
+            pixel_spacing: 0.0005,
+            per_frame: Vec::new(),
+            concatenation: None,
+            pixels: Pixels::Native(Vec::new()),
+            extra: Data::default(),
+            undefined: false,
+        }
+    }
+
+    fn sop_uid(&self) -> String {
+        format!("1.2.826.0.1.3680043.10.77.100.{}", self.number)
+    }
+
+    fn data(&self) -> Data {
+        let mut d = Data {
+            undefined: self.undefined,
+            ..Data::default()
+        };
+        d.text(tag(0x0008, 0x0005), b"CS", "ISO_IR 192");
+        d.text(
+            tags::IMAGE_TYPE,
+            b"CS",
+            &format!("ORIGINAL\\PRIMARY\\{}\\NONE", self.flavor),
+        );
+        d.text(tags::SOP_CLASS_UID, b"UI", WSI);
+        d.text(tags::SOP_INSTANCE_UID, b"UI", &self.sop_uid());
+        d.text(tag(0x0008, 0x0020), b"DA", "20240305");
+        d.text(tag(0x0008, 0x002A), b"DT", "20240305101500.000");
+        d.text(tag(0x0008, 0x0060), b"CS", "SM");
+        d.text(tag(0x0008, 0x0070), b"LO", "Test Scanners");
+        d.text(tag(0x0010, 0x0010), b"PN", "Müller^Greta");
+        d.text(tag(0x0010, 0x0020), b"LO", "P-0001");
+        d.text(tag(0x0020, 0x000D), b"UI", STUDY_UID);
+        d.text(tags::SERIES_INSTANCE_UID, b"UI", SERIES_UID);
+        d.text(tags::INSTANCE_NUMBER, b"IS", &self.number.to_string());
+        d.text(tag(0x0020, 0x0052), b"UI", "1.2.826.0.1.3680043.10.77.3");
+        if let Some((uid, number, total, offset)) = &self.concatenation {
+            d.text(tags::CONCATENATION_UID, b"UI", uid);
+            d.us(tags::IN_CONCATENATION_NUMBER, &[*number]);
+            d.us(tag(0x0020, 0x9163), &[*total]);
+            d.ul(tags::CONCATENATION_FRAME_OFFSET_NUMBER, *offset);
+        }
+        if self.full {
+            d.text(tags::DIMENSION_ORGANIZATION_TYPE, b"CS", "TILED_FULL");
+        } else {
+            d.text(tags::DIMENSION_ORGANIZATION_TYPE, b"CS", "TILED_SPARSE");
+        }
+        d.us(tags::SAMPLES_PER_PIXEL, &[self.samples]);
+        d.text(tags::PHOTOMETRIC_INTERPRETATION, b"CS", self.photometric);
+        d.us(tags::PLANAR_CONFIGURATION, &[0]);
+        d.text(tags::NUMBER_OF_FRAMES, b"IS", &self.frames.to_string());
+        d.us(tags::ROWS, &[self.tile.1]);
+        d.us(tags::COLUMNS, &[self.tile.0]);
+        d.us(tags::BITS_ALLOCATED, &[8]);
+        d.us(tags::BITS_STORED, &[8]);
+        d.us(tag(0x0028, 0x0102), &[7]);
+        d.us(tags::PIXEL_REPRESENTATION, &[0]);
+        d.text(tag(0x0040, 0x0512), b"LO", "S-17");
+        d.ul(tags::TOTAL_PIXEL_MATRIX_COLUMNS, self.size.0);
+        d.ul(tags::TOTAL_PIXEL_MATRIX_ROWS, self.size.1);
+        d.ul(tags::TOTAL_PIXEL_MATRIX_FOCAL_PLANES, self.planes);
+        d.ul(
+            tags::NUMBER_OF_OPTICAL_PATHS,
+            self.optical_paths.len() as u32,
+        );
+        let mut measures = Data::default();
+        measures.text(
+            tags::PIXEL_SPACING,
+            b"DS",
+            &format!("{}\\{}", self.pixel_spacing, self.pixel_spacing),
+        );
+        if let Some(spacing) = self.spacing {
+            measures.text(tags::SPACING_BETWEEN_SLICES, b"DS", &spacing.to_string());
+        }
+        let mut shared = Data::default();
+        shared.items(tags::PIXEL_MEASURES_SEQUENCE, vec![measures]);
+        if let Some(z) = self.shared_z {
+            let mut plane = Data::default();
+            plane.text(
+                tags::Z_OFFSET_IN_SLIDE_COORDINATE_SYSTEM,
+                b"DS",
+                &z.to_string(),
+            );
+            shared.items(tags::PLANE_POSITION_SLIDE_SEQUENCE, vec![plane]);
+        }
+        if self.undefined {
+            shared.undefined = true;
+        }
+        d.items(tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE, vec![shared]);
+        let paths = self
+            .optical_paths
+            .iter()
+            .map(|identifier| {
+                let mut path = Data::default();
+                path.text(tags::OPTICAL_PATH_IDENTIFIER, b"SH", identifier);
+                path.text(tags::OBJECTIVE_LENS_POWER, b"DS", "40");
+                path.bytes(
+                    tags::ICC_PROFILE,
+                    b"OB",
+                    format!("icc profile {identifier}!").into_bytes(),
+                );
+                path
+            })
+            .collect();
+        d.items(tags::OPTICAL_PATH_SEQUENCE, paths);
+        if !self.per_frame.is_empty() {
+            let groups = self
+                .per_frame
+                .iter()
+                .map(|frame| {
+                    let mut item = Data {
+                        undefined: self.undefined,
+                        ..Data::default()
+                    };
+                    let mut position = Data::default();
+                    position.sl(
+                        tags::COLUMN_POSITION_IN_TOTAL_IMAGE_PIXEL_MATRIX,
+                        frame.column as i32 + 1,
+                    );
+                    position.sl(
+                        tags::ROW_POSITION_IN_TOTAL_IMAGE_PIXEL_MATRIX,
+                        frame.row as i32 + 1,
+                    );
+                    if let Some(z) = frame.z {
+                        position.text(
+                            tags::Z_OFFSET_IN_SLIDE_COORDINATE_SYSTEM,
+                            b"DS",
+                            &z.to_string(),
+                        );
+                    }
+                    item.items(tags::PLANE_POSITION_SLIDE_SEQUENCE, vec![position]);
+                    if let Some(path) = frame.path {
+                        let mut identification = Data::default();
+                        identification.text(tags::OPTICAL_PATH_IDENTIFIER, b"SH", path);
+                        item.items(
+                            tags::OPTICAL_PATH_IDENTIFICATION_SEQUENCE,
+                            vec![identification],
+                        );
+                    }
+                    item
+                })
+                .collect();
+            d.items(tags::PER_FRAME_FUNCTIONAL_GROUPS_SEQUENCE, groups);
+        }
+        for (tag, value) in &self.extra.elements {
+            d.elements.insert(*tag, value.clone());
+        }
+        d
+    }
+
+    fn write(&self, dir: &Path) -> PathBuf {
+        let path = dir.join(format!("i{:03}.dcm", self.number));
+        write_dicom(&path, self.syntax, WSI, &self.data(), &self.pixels);
+        path
+    }
+}
+
+/// The colour of tile (column, row) of a plane and path.
+fn colour(column: u32, row: u32, plane: u32, path: u32) -> [u8; 3] {
+    [
+        (40 + 60 * plane) as u8,
+        (20 + 30 * column) as u8,
+        (30 + 40 * row + 5 * path) as u8,
+    ]
+}
+
+/// A tile of one colour.
+fn tile_rgb(tile: (u16, u16), rgb: [u8; 3]) -> Vec<u8> {
+    (0..u32::from(tile.0) * u32::from(tile.1))
+        .flat_map(|_| rgb)
+        .collect()
+}
+
+/// A JPEG of `rgb`.
+fn jpeg(tile: (u16, u16), rgb: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 95)
+        .encode(
+            rgb,
+            tile.0.into(),
+            tile.1.into(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .unwrap();
+    out
+}
+
+/// The frames of a `TILED_FULL` image: columns, rows, planes, paths.
+fn full_frames(
+    size: (u32, u32),
+    tile: (u16, u16),
+    planes: u32,
+    paths: u32,
+    mut frame: impl FnMut(u32, u32, u32, u32) -> Vec<u8>,
+) -> Vec<Vec<u8>> {
+    let across = size.0.div_ceil(u32::from(tile.0));
+    let down = size.1.div_ceil(u32::from(tile.1));
+    let mut out = Vec::new();
+    for path in 0..paths {
+        for plane in 0..planes {
+            for row in 0..down {
+                for column in 0..across {
+                    out.push(frame(column, row, plane, path));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The pixel at (x, y) of level `level` (level-0 coordinates), straight.
+fn pixel(wsi: &WsiFile, level: u32, x: i64, y: i64) -> [u8; 4] {
+    let pixels = wsi
+        .read_region_with(x, y, level, 1, 1, AlphaMode::Straight)
+        .unwrap();
+    [pixels[0], pixels[1], pixels[2], pixels[3]]
+}
+
+fn close(a: [u8; 4], b: [u8; 3]) -> bool {
+    a[3] == 255 && (0..3).all(|c| a[c].abs_diff(b[c]) <= 6)
+}
+
+/// The DICOM files of `dir`, largest first.
+fn dicom_files(dir: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<(u64, PathBuf)> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "dcm"))
+        .map(|path| (std::fs::metadata(&path).unwrap().len(), path))
+        .collect();
+    files.sort_by_key(|(len, path)| (std::cmp::Reverse(*len), path.clone()));
+    files.into_iter().map(|(_, path)| path).collect()
+}
+
+/// Mean and maximum absolute difference of the colour of two RGBA images.
+fn difference(a: &[u8], b: &[u8]) -> (f64, u8) {
+    assert_eq!(a.len(), b.len());
+    let mut sum = 0u64;
+    let mut max = 0u8;
+    let mut samples = 0u64;
+    for (pa, pb) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0) {
+        for c in 0..3 {
+            let d = pa[c].abs_diff(pb[c]);
+            sum += u64::from(d);
+            max = max.max(d);
+            samples += 1;
+        }
+    }
+    (sum as f64 / samples as f64, max)
+}
+
+/// Saves straight RGBA pixels as a PNG in the scratchpad.
+fn save(name: &str, width: u32, height: u32, rgba: &[u8]) {
+    let Some(dir) = std::env::var_os("EOV_TEST_OUT") else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    image::RgbaImage::from_raw(width, height, rgba.to_vec())
+        .unwrap()
+        .save(dir.join(name))
+        .unwrap();
+}
+
+/// Compares this reader with OpenSlide on a single-plane series, which
+/// both read: `EOV_DICOM_SAMPLES` names a folder with its files.
+#[test]
+#[ignore = "needs the 3DHISTECH-1 sample in EOV_DICOM_SAMPLES"]
+fn matches_openslide_on_a_sample() {
+    let Some(dir) = std::env::var_os("EOV_DICOM_SAMPLES") else {
+        eprintln!("EOV_DICOM_SAMPLES is not set");
+        return;
+    };
+    let path = dicom_files(Path::new(&dir))
+        .into_iter()
+        .find(|path| claim(path) != Claim::No)
+        .expect("a whole-slide image");
+    let started = std::time::Instant::now();
+    assert_eq!(claim(&path), Claim::Fallback);
+    eprintln!("claim: {:?}", started.elapsed());
+    let started = std::time::Instant::now();
+    let ours = open(&path).unwrap();
+    eprintln!("open: {:?}", started.elapsed());
+    let theirs = WsiFile::open(&path).unwrap();
+    assert_eq!(
+        theirs.properties().vendor.as_deref(),
+        Some("dicom"),
+        "OpenSlide reads it"
+    );
+    let ours_levels: Vec<(u64, u64, f64)> = ours
+        .properties
+        .levels
+        .iter()
+        .map(|level| (level.width, level.height, level.downsample))
+        .collect();
+    let their_levels: Vec<(u64, u64, f64)> = theirs
+        .properties()
+        .levels
+        .iter()
+        .filter(|level| !level.synthetic)
+        .map(|level| (level.width, level.height, level.downsample))
+        .collect();
+    assert_eq!(ours_levels, their_levels);
+    let close = |a: Option<f64>, b: Option<f64>| match (a, b) {
+        (Some(a), Some(b)) => (a - b).abs() < 1e-9,
+        (None, None) => true,
+        _ => false,
+    };
+    assert!(close(ours.properties.mpp_x, theirs.properties().mpp_x));
+    assert!(close(ours.properties.mpp_y, theirs.properties().mpp_y));
+    assert!(close(
+        ours.properties.objective_power,
+        theirs.properties().objective_power
+    ));
+    assert_eq!(ours.properties.scan_date, theirs.properties().scan_date);
+    let ours_associated: Vec<(String, u64, u64)> = ours
+        .associated_images
+        .iter()
+        .map(|image| (image.name.clone(), image.width, image.height))
+        .collect();
+    let mut their_associated: Vec<(String, u64, u64)> = theirs
+        .associated_images()
+        .iter()
+        .map(|image| (image.name.clone(), image.width, image.height))
+        .collect();
+    their_associated.sort();
+    assert_eq!(ours_associated, their_associated);
+
+    // Properties: every dicom.* key OpenSlide publishes, with the same value
+    // (floats may be written with other precision).
+    let mut missing = Vec::new();
+    let mut different = Vec::new();
+    for (key, value) in theirs.property_map() {
+        if !key.starts_with("dicom.") || value.is_empty() {
+            continue;
+        }
+        match ours.property_map.get(key) {
+            None => missing.push(key.clone()),
+            Some(own) if own != value => {
+                let same_number = own
+                    .parse::<f64>()
+                    .ok()
+                    .zip(value.parse::<f64>().ok())
+                    .is_some_and(|(a, b)| (a - b).abs() <= 1e-6 * a.abs().max(1.0));
+                if !same_number {
+                    different.push(format!("{key}: {own:?} vs {value:?}"));
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    let extra: Vec<&String> = ours
+        .property_map
+        .keys()
+        .filter(|key| key.starts_with("dicom.") && !theirs.property_map().contains_key(*key))
+        .collect();
+    eprintln!("missing properties: {missing:?}");
+    eprintln!("different properties: {different:?}");
+    eprintln!("extra properties: {extra:?}");
+    assert!(missing.is_empty() && different.is_empty());
+
+    // Regions at several levels.
+    let source = &ours.source;
+    let mut worst_mean = 0.0f64;
+    for (index, (width, height, downsample)) in ours_levels.iter().enumerate() {
+        let w = (*width).min(512) as u32;
+        let h = (*height).min(512) as u32;
+        for (fx, fy) in [(0.5, 0.5), (0.3, 0.25), (0.8, 0.7)] {
+            let x = ((*width as f64 * fx) as i64 - i64::from(w) / 2).max(0);
+            let y = ((*height as f64 * fy) as i64 - i64::from(h) / 2).max(0);
+            let region = Region {
+                x: (x as f64 * downsample) as i64,
+                y: (y as f64 * downsample) as i64,
+                level: index as u32,
+                width: w,
+                height: h,
+            };
+            let mut mine = vec![0u8; (w * h * 4) as usize];
+            source
+                .read_region_into(region, AlphaMode::Composited, &mut mine)
+                .unwrap();
+            let theirs_pixels = theirs
+                .read_region(region.x, region.y, region.level, w, h)
+                .unwrap();
+            let (mean, max) = difference(&mine, &theirs_pixels);
+            worst_mean = worst_mean.max(mean);
+            eprintln!("level {index} at ({fx}, {fy}): mean difference {mean:.3}, max {max}");
+        }
+    }
+    assert!(worst_mean < 2.0, "mean difference {worst_mean}");
+
+    // Render an overview with both readers.
+    let last = ours_levels
+        .iter()
+        .position(|(width, _, _)| *width <= 2000)
+        .unwrap_or(ours_levels.len() - 1);
+    let (width, height, _) = ours_levels[last];
+    let region = Region {
+        x: 0,
+        y: 0,
+        level: last as u32,
+        width: width as u32,
+        height: height as u32,
+    };
+    let mut pixels = vec![0u8; (width * height * 4) as usize];
+    source
+        .read_region_into(region, AlphaMode::Composited, &mut pixels)
+        .unwrap();
+    save("3dhistech-ours.png", width as u32, height as u32, &pixels);
+    let openslide_pixels = theirs
+        .read_region(0, 0, last as u32, width as u32, height as u32)
+        .unwrap();
+    save(
+        "3dhistech-openslide.png",
+        width as u32,
+        height as u32,
+        &openslide_pixels,
+    );
+    for image in &ours.associated_images {
+        let picture = source
+            .read_associated_image(&image.name, AlphaMode::Composited)
+            .unwrap();
+        assert_eq!(
+            (picture.width as u64, picture.height as u64),
+            (image.width, image.height)
+        );
+        save(
+            &format!("3dhistech-{}.png", image.name),
+            picture.width as u32,
+            picture.height as u32,
+            &picture.pixels,
+        );
+        let theirs_picture = theirs.read_associated_image(&image.name).unwrap();
+        let (mean, max) = difference(&picture.pixels, &theirs_picture.pixels);
+        eprintln!(
+            "associated {}: mean difference {mean:.3}, max {max}",
+            image.name
+        );
+        assert!(mean < 2.0);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Series.
+// ---------------------------------------------------------------------------
+
+/// Writes `instances` to `dir` and returns their paths.
+fn write_all(dir: &Path, instances: &[Instance]) -> Vec<PathBuf> {
+    instances
+        .iter()
+        .map(|instance| instance.write(dir))
+        .collect()
+}
+
+/// A single-frame image (a label, an overview) of `rgb`, uncompressed.
+fn associated(number: u32, flavor: &'static str, size: (u32, u32), rgb: [u8; 3]) -> Instance {
+    let tile = (size.0 as u16, size.1 as u16);
+    let mut image = Instance::volume(number, size, tile);
+    image.flavor = flavor;
+    image.pixels = Pixels::Native(tile_rgb(tile, rgb));
+    image
+}
+
+/// A `TILED_FULL` series with 3 focal planes 1.5 µm apart (z 0 in the
+/// middle), a level with one plane, a label and an overview.
+fn three_plane_series(undefined: bool) -> Vec<Instance> {
+    let tile = (256, 256);
+    let size = (600, 500);
+    let frames = full_frames(size, tile, 3, 1, |c, r, z, p| {
+        jpeg(tile, &tile_rgb(tile, colour(c, r, z, p)))
+    });
+    let mut level0 = Instance::volume(1, size, tile);
+    level0.syntax = JPEG;
+    level0.photometric = "YBR_FULL_422";
+    level0.planes = 3;
+    level0.frames = frames.len() as u32;
+    level0.shared_z = Some(-1.5);
+    level0.spacing = Some(0.0015);
+    level0.pixels = jpeg_frames(frames);
+    level0.undefined = undefined;
+    let size1 = (300, 250);
+    let frames1 = full_frames(size1, tile, 1, 1, |c, r, _, _| {
+        jpeg(tile, &tile_rgb(tile, colour(c, r, 1, 0)))
+    });
+    let mut level1 = Instance::volume(2, size1, tile);
+    level1.syntax = JPEG;
+    level1.photometric = "YBR_FULL_422";
+    level1.frames = frames1.len() as u32;
+    level1.pixels = jpeg_frames(frames1);
+    level1.undefined = undefined;
+    vec![
+        level0,
+        level1,
+        associated(3, "LABEL", (64, 48), [10, 20, 200]),
+        associated(4, "OVERVIEW", (80, 60), [250, 120, 5]),
+    ]
+}
+
+#[test]
+fn tiled_full_images_show_each_focal_plane() {
+    for undefined in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = write_all(dir.path(), &three_plane_series(undefined));
+        // Any file of the series is this reader's.
+        assert!(paths.iter().all(|path| claim(path) == Claim::Own));
+        let wsi = WsiFile::open(&paths[0]).unwrap();
+        assert_eq!(wsi.properties().vendor.as_deref(), Some("dicom"));
+        assert_eq!(wsi.real_level_count(), 2);
+        assert_eq!(
+            wsi.properties()
+                .levels
+                .iter()
+                .filter(|level| !level.synthetic)
+                .map(|level| (level.width, level.height, level.tile_width))
+                .collect::<Vec<_>>(),
+            [(600, 500, Some(256)), (300, 250, Some(256))]
+        );
+        assert_eq!((wsi.focal_planes(), wsi.focal_plane()), (3, 1));
+        for plane in 0..3u32 {
+            wsi.set_focal_plane(plane).unwrap();
+            for (c, r) in [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)] {
+                let (x, y) = (i64::from(c) * 256 + 40, i64::from(r) * 256 + 60);
+                let got = pixel(&wsi, 0, x, y);
+                assert!(
+                    close(got, colour(c, r, plane, 0)),
+                    "plane {plane} tile ({c}, {r}): {got:?}"
+                );
+            }
+            // A read over a tile boundary.
+            let row = wsi
+                .read_region_with(250, 10, 0, 12, 1, AlphaMode::Straight)
+                .unwrap();
+            assert!(close(
+                [row[0], row[1], row[2], row[3]],
+                colour(0, 0, plane, 0)
+            ));
+            assert!(close(
+                [row[44], row[45], row[46], row[47]],
+                colour(1, 0, plane, 0)
+            ));
+            // Level 1 has one plane, shown for every focal plane.
+            assert!(close(pixel(&wsi, 1, 10, 10), colour(0, 0, 1, 0)));
+            // Nothing beyond the image.
+            assert_eq!(pixel(&wsi, 0, 700, 10), [0, 0, 0, 0]);
+        }
+        assert!(wsi.set_focal_plane(3).is_err());
+
+        let property = |key: &str| wsi.property(key).map(str::to_string);
+        assert_eq!(property("dicom.focal-planes").as_deref(), Some("3"));
+        assert_eq!(
+            [0, 1, 2].map(|i| property(&format!("dicom.focal-plane[{i}].z-offset-um")).unwrap()),
+            ["-1.5", "0", "1.5"]
+        );
+        assert_eq!(
+            property("dicom.SeriesInstanceUID").as_deref(),
+            Some(SERIES_UID)
+        );
+        assert_eq!(
+            property("dicom.PatientName").as_deref(),
+            Some("Müller^Greta")
+        );
+        assert_eq!(property("dicom.ImageType[2]").as_deref(), Some("VOLUME"));
+        assert_eq!(
+            property(
+                "dicom.SharedFunctionalGroupsSequence[0].PixelMeasuresSequence[0].PixelSpacing[1]"
+            )
+            .as_deref(),
+            Some("0.0005")
+        );
+        assert_eq!(
+            property("dicom.SharedFunctionalGroupsSequence[0].PlanePositionSlideSequence[0].ZOffsetInSlideCoordinateSystem")
+                .as_deref(),
+            Some("-1.5")
+        );
+        assert_eq!(property("dicom.TransferSyntaxUID").as_deref(), Some(JPEG));
+        assert!(property("dicom.PerFrameFunctionalGroupsSequence").is_none());
+        assert_eq!(wsi.properties().mpp_x, Some(0.5));
+        assert_eq!(wsi.properties().mpp_y, Some(0.5));
+        assert_eq!(wsi.properties().objective_power, Some(40.0));
+        assert_eq!(
+            wsi.properties().scan_date.as_deref(),
+            Some("20240305101500.000")
+        );
+        assert_eq!(
+            wsi.icc_profile().unwrap().as_deref(),
+            Some(&b"icc profile 1!"[..])
+        );
+        assert_eq!(wsi.properties().comment, None);
+
+        // Associated images, unscaled and exact.
+        let images: Vec<(String, u64, u64)> = wsi
+            .associated_images()
+            .iter()
+            .map(|image| (image.name.clone(), image.width, image.height))
+            .collect();
+        assert_eq!(images, [("label".into(), 64, 48), ("macro".into(), 80, 60)]);
+        let label = wsi.read_associated_image("label").unwrap();
+        assert_eq!((label.width, label.height), (64, 48));
+        assert_eq!(&label.pixels[..4], &[10, 20, 200, 255]);
+        let macro_image = wsi.read_associated_image("macro").unwrap();
+        assert_eq!(&macro_image.pixels[..4], &[250, 120, 5, 255]);
+        assert!(wsi.read_associated_image("thumbnail").is_err());
+
+        // The identity is the series, whichever file was opened.
+        let identity = wsi.identity().unwrap();
+        assert_eq!(identity.series_uid.as_deref(), Some(SERIES_UID));
+        drop(wsi);
+        let other = WsiFile::open(&paths[3]).unwrap();
+        assert_eq!(other.identity().unwrap().key(), identity.key());
+        assert_eq!((other.focal_planes(), other.real_level_count()), (3, 2));
+    }
+}
+
+#[test]
+fn sparse_images_place_frames_by_position_and_z_offset() {
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (256, 256);
+    let mut image = Instance::volume(1, (500, 512), tile);
+    image.full = false;
+    image.planes = 2;
+    image.optical_paths = vec!["1"];
+    // Frames of both planes mixed; plane z 2 lacks the tile at (1, 1).
+    let layout = [
+        (0, 0, 0.0),
+        (1, 0, 0.0),
+        (0, 1, 0.0),
+        (1, 1, 0.0),
+        (0, 0, 2.0),
+        (1, 0, 2.0),
+        (0, 1, 2.0),
+    ];
+    let mut pixels = Vec::new();
+    for (column, row, z) in layout {
+        let plane = u32::from(z > 1.0);
+        pixels.extend_from_slice(&tile_rgb(tile, colour(column, row, plane, 0)));
+        image.per_frame.push(Frame {
+            column: i64::from(column) * 256,
+            row: i64::from(row) * 256,
+            z: Some(z),
+            path: None,
+        });
+    }
+    image.frames = layout.len() as u32;
+    image.pixels = Pixels::Native(pixels);
+    // Frames that are not in the image are ignored; the image's plane z 2
+    // frames do not collide with z 0 ones at the same place.
+    let path = image.write(dir.path());
+    assert_eq!(claim(&path), Claim::Own);
+    let wsi = WsiFile::open(&path).unwrap();
+    assert_eq!((wsi.focal_planes(), wsi.focal_plane()), (2, 0));
+    let z: Vec<Option<String>> = (0..2)
+        .map(|i| {
+            wsi.property(&format!("dicom.focal-plane[{i}].z-offset-um"))
+                .map(str::to_string)
+        })
+        .collect();
+    assert_eq!(z, [Some("0".into()), Some("2".into())]);
+    for plane in 0..2u32 {
+        wsi.set_focal_plane(plane).unwrap();
+        for (c, r) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let (x, y) = (i64::from(c) * 256 + 50, i64::from(r) * 256 + 50);
+            let got = pixel(&wsi, 0, x, y);
+            if plane == 1 && (c, r) == (1, 1) {
+                assert_eq!(got, [0, 0, 0, 0], "a missing tile has no data");
+            } else {
+                let [red, green, blue] = colour(c, r, plane, 0);
+                assert_eq!(got, [red, green, blue, 255], "plane {plane} ({c}, {r})");
+            }
+        }
+        // Without data, the background shows when composited.
+        let composited = wsi
+            .read_region_with(400, 400, 0, 1, 1, AlphaMode::Composited)
+            .unwrap();
+        if plane == 1 {
+            assert_eq!(&composited[..4], &[255, 255, 255, 255]);
+        }
+    }
+}
+
+#[test]
+fn unaligned_sparse_frames_land_where_the_file_says() {
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (256, 256);
+    let mut image = Instance::volume(1, (800, 600), tile);
+    image.full = false;
+    image.planes = 2;
+    image.optical_paths = vec!["1"];
+    // Frames at odd positions, one hanging over the edge, one outside.
+    let layout = [
+        (-100i64, -20i64, 0.0, [200u8, 10, 10]),
+        (300, 250, 0.0, [10, 200, 10]),
+        (700, 100, 0.0, [10, 10, 200]),
+        (5000, 5000, 0.0, [1, 1, 1]),
+        (100, 100, 1.0, [90, 90, 90]),
+    ];
+    let mut pixels = Vec::new();
+    for (column, row, z, rgb) in layout {
+        pixels.extend_from_slice(&tile_rgb(tile, rgb));
+        image.per_frame.push(Frame {
+            column,
+            row,
+            z: Some(z),
+            path: None,
+        });
+    }
+    image.frames = layout.len() as u32;
+    image.pixels = Pixels::Native(pixels);
+    let path = image.write(dir.path());
+    let wsi = WsiFile::open(&path).unwrap();
+    assert_eq!(wsi.focal_planes(), 2);
+    wsi.set_focal_plane(0).unwrap();
+    for (x, y, expected) in [
+        // The frame at (-100, -20) covers x 0..156, y 0..236.
+        (0, 0, Some([200, 10, 10])),
+        (155, 235, Some([200, 10, 10])),
+        (156, 0, None),
+        // The frame at (300, 250) covers 300..556 × 250..506.
+        (299, 251, None),
+        (300, 250, Some([10, 200, 10])),
+        (555, 505, Some([10, 200, 10])),
+        (556, 505, None),
+        // The frame at (700, 100) is cut at the level edge (800).
+        (799, 150, Some([10, 10, 200])),
+        (700, 99, None),
+    ] {
+        let got = pixel(&wsi, 0, x, y);
+        match expected {
+            Some([r, g, b]) => assert_eq!(got, [r, g, b, 255], "({x}, {y})"),
+            None => assert_eq!(got, [0, 0, 0, 0], "({x}, {y})"),
+        }
+    }
+    wsi.set_focal_plane(1).unwrap();
+    assert_eq!(pixel(&wsi, 0, 150, 150), [90, 90, 90, 255]);
+    assert_eq!(pixel(&wsi, 0, 99, 150), [0, 0, 0, 0]);
+    // A region read over several frames and gaps is right too.
+    let whole = wsi
+        .read_region_with(0, 0, 0, 800, 600, AlphaMode::Straight)
+        .unwrap();
+    let at = |x: usize, y: usize| {
+        let i = (y * 800 + x) * 4;
+        [whole[i], whole[i + 1], whole[i + 2], whole[i + 3]]
+    };
+    assert_eq!(at(150, 150), [90, 90, 90, 255]);
+    assert_eq!(at(0, 0), [0, 0, 0, 0]);
+}
+
+#[test]
+fn images_of_single_focal_planes_are_one_slide() {
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (128, 128);
+    let size = (300, 200);
+    let planes: Vec<(u32, f64)> = vec![(2, 1.0), (0, -1.0), (1, 0.0)];
+    let mut instances = Vec::new();
+    for (index, z) in &planes {
+        // One image per focal plane, uncompressed, implicit VR.
+        let mut image = Instance::volume(10 + index, size, tile);
+        image.syntax = IMPLICIT;
+        image.shared_z = Some(*z);
+        let frames = full_frames(size, tile, 1, 1, |c, r, _, _| {
+            tile_rgb(tile, colour(c, r, *index, 0))
+        });
+        image.frames = frames.len() as u32;
+        image.pixels = Pixels::Native(frames.concat());
+        instances.push(image);
+    }
+    // The second level: one image without Z offset.
+    let size1 = (75, 50);
+    let mut level1 = Instance::volume(20, size1, tile);
+    level1.syntax = IMPLICIT;
+    let frames = full_frames(size1, tile, 1, 1, |c, r, _, _| {
+        tile_rgb(tile, colour(c, r, 2, 0))
+    });
+    level1.frames = frames.len() as u32;
+    level1.pixels = Pixels::Native(frames.concat());
+    instances.push(level1);
+    let paths = write_all(dir.path(), &instances);
+    for path in &paths {
+        assert_eq!(claim(path), Claim::Own);
+    }
+    let wsi = WsiFile::open(&paths[3]).unwrap();
+    assert_eq!(wsi.real_level_count(), 2);
+    assert_eq!((wsi.focal_planes(), wsi.focal_plane()), (3, 1));
+    for plane in 0..3u32 {
+        wsi.set_focal_plane(plane).unwrap();
+        // Planes ordered by z: file indices 0, 1, 2.
+        let index = [0, 1, 2][plane as usize];
+        let [r, g, b] = colour(1, 1, index, 0);
+        assert_eq!(pixel(&wsi, 0, 200, 150), [r, g, b, 255], "plane {plane}");
+        let [r, g, b] = colour(0, 0, 2, 0);
+        assert_eq!(pixel(&wsi, 1, 10, 10), [r, g, b, 255]);
+    }
+    // The attributes are those of the image at Z 0 (the plane shown first).
+    assert_eq!(
+        wsi.property("dicom.SOPInstanceUID"),
+        Some(instances[2].sop_uid().as_str())
+    );
+    assert_eq!(wsi.property("dicom.focal-plane[0].z-offset-um"), Some("-1"));
+    assert_eq!(wsi.property("dicom.TransferSyntaxUID"), Some(IMPLICIT));
+}
+
+#[test]
+fn concatenations_and_fragments_and_offset_tables() {
+    let tile = (128, 128);
+    let size = (300, 200);
+    let expected = |c, r, z| colour(c, r, z, 0);
+    let frames = full_frames(size, tile, 2, 1, |c, r, z, p| {
+        jpeg(tile, &tile_rgb(tile, colour(c, r, z, p)))
+    });
+    for (table, fragment) in [
+        (Table::None, 0),
+        (Table::Basic, 0),
+        (Table::Extended, 0),
+        (Table::Basic, 100),
+        (Table::None, 100),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        // One image in two files: 7 frames, then 5.
+        let mut parts = Vec::new();
+        let total = frames.len() as u32;
+        for (number, range) in [(1u16, 0..7usize), (2, 7..total as usize)] {
+            let mut image = Instance::volume(u32::from(number), size, tile);
+            image.syntax = JPEG;
+            image.photometric = "YBR_FULL_422";
+            image.planes = 2;
+            image.spacing = Some(0.002);
+            image.frames = range.len() as u32;
+            image.concatenation = Some((
+                "1.2.826.0.1.3680043.10.77.9".into(),
+                number,
+                2,
+                range.start as u32,
+            ));
+            image.pixels = Pixels::Encapsulated {
+                frames: frames[range.clone()].to_vec(),
+                table,
+                fragment,
+            };
+            parts.push(image);
+        }
+        let paths = write_all(dir.path(), &parts);
+        assert_eq!(claim(&paths[1]), Claim::Own);
+        let wsi = WsiFile::open(&paths[1]).unwrap();
+        assert_eq!((wsi.focal_planes(), wsi.focal_plane()), (2, 0));
+        for z in 0..2u32 {
+            wsi.set_focal_plane(z).unwrap();
+            for (c, r) in [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)] {
+                let got = pixel(&wsi, 0, i64::from(c) * 128 + 30, i64::from(r) * 128 + 30);
+                assert!(
+                    close(got, expected(c, r, z)),
+                    "{table:?} {fragment} plane {z} ({c}, {r}): {got:?}"
+                );
+            }
+        }
+        // The attributes are those of the first part.
+        assert_eq!(wsi.property("dicom.InConcatenationNumber"), Some("1"));
+    }
+}
+
+impl std::fmt::Debug for Table {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Table::None => "no offset table",
+            Table::Basic => "basic offset table",
+            Table::Extended => "extended offset table",
+        })
+    }
+}
+
+/// A single-plane series of two levels and a label, JPEG, as OpenSlide
+/// reads it.
+fn single_plane_series() -> Vec<Instance> {
+    let tile = (256, 256);
+    let mut instances = Vec::new();
+    for (number, size, scale) in [(1u32, (700u32, 520u32), 1.0f64), (2, (350, 260), 2.0)] {
+        let mut image = Instance::volume(number, size, tile);
+        image.syntax = JPEG;
+        image.photometric = "YBR_FULL_422";
+        image.pixel_spacing = 0.00025 * scale;
+        // Smooth colours, so that JPEG decoders differ by rounding only.
+        let frames = full_frames(size, tile, 1, 1, |c, r, _, _| {
+            let mut rgb = Vec::with_capacity(256 * 256 * 3);
+            for y in 0..256u32 {
+                for x in 0..256u32 {
+                    let (gx, gy) = (
+                        (c * 256 + x) as f64 / f64::from(size.0),
+                        (r * 256 + y) as f64 / f64::from(size.1),
+                    );
+                    rgb.extend_from_slice(&[
+                        (60.0 + 150.0 * gx) as u8,
+                        (200.0 - 120.0 * gy) as u8,
+                        (90.0 + 100.0 * gx * gy) as u8,
+                    ]);
+                }
+            }
+            jpeg(tile, &rgb)
+        });
+        image.frames = frames.len() as u32;
+        image.pixels = jpeg_frames(frames);
+        instances.push(image);
+    }
+    instances.push(associated(3, "LABEL", (64, 48), [10, 20, 200]));
+    instances
+}
+
+#[test]
+fn single_plane_series_are_openslides() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = write_all(dir.path(), &single_plane_series());
+    for path in &paths {
+        assert_eq!(claim(path), Claim::Fallback, "{}", path.display());
+    }
+    let theirs = WsiFile::open(&paths[0]).unwrap();
+    assert!(
+        theirs.properties().quickhash1.is_some(),
+        "OpenSlide opens it, not this reader"
+    );
+    let ours = open(&paths[0]).unwrap();
+    assert_eq!(ours.properties.levels.len(), 2);
+    assert_eq!(
+        (ours.properties.width, ours.properties.height),
+        (theirs.properties().width, theirs.properties().height)
+    );
+    assert_eq!(ours.properties.mpp_x, theirs.properties().mpp_x);
+    assert!(
+        (ours.properties.mpp_x.unwrap() - 0.25).abs() < 1e-9
+            && (theirs.properties().mpp_x.unwrap() - 0.25).abs() < 1e-9
+    );
+    for level in 0..2u32 {
+        let region = Region {
+            x: 0,
+            y: 0,
+            level,
+            width: ours.properties.levels[level as usize].width as u32,
+            height: ours.properties.levels[level as usize].height as u32,
+        };
+        let mut mine = vec![0u8; (region.width * region.height * 4) as usize];
+        ours.source
+            .read_region_into(region, AlphaMode::Composited, &mut mine)
+            .unwrap();
+        let reference = theirs
+            .read_region(0, 0, level, region.width, region.height)
+            .unwrap();
+        let (mean, max) = difference(&mine, &reference);
+        assert!(
+            mean < 0.5 && max <= 6,
+            "level {level}: mean {mean}, max {max}"
+        );
+    }
+    // Properties are named alike.
+    for key in [
+        "dicom.SeriesInstanceUID",
+        "dicom.SOPInstanceUID",
+        "dicom.PatientID",
+        "dicom.ImageType[2]",
+        "dicom.SharedFunctionalGroupsSequence[0].PixelMeasuresSequence[0].PixelSpacing[0]",
+        "dicom.TransferSyntaxUID",
+        "dicom.ContainerIdentifier",
+    ] {
+        assert!(
+            theirs.property(key).is_some()
+                && ours.property_map.get(key).map(String::as_str) == theirs.property(key),
+            "{key}: {:?} vs {:?}",
+            ours.property_map.get(key),
+            theirs.property(key)
+        );
+    }
+    // Both leave the same associated images.
+    assert_eq!(
+        ours.associated_images
+            .iter()
+            .map(|image| image.name.as_str())
+            .collect::<Vec<_>>(),
+        theirs
+            .associated_images()
+            .iter()
+            .map(|image| image.name.as_str())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn claims_are_for_whole_slide_images_only() {
+    let dir = tempfile::tempdir().unwrap();
+    // Not DICOM, and not there at all.
+    let text = dir.path().join("notes.dcm");
+    std::fs::write(&text, b"not a DICOM file, whatever its name says").unwrap();
+    assert_eq!(claim(&text), Claim::No);
+    assert_eq!(claim(&dir.path().join("absent.dcm")), Claim::No);
+    // Annotations and other objects.
+    let mut other = Instance::volume(1, (256, 256), (256, 256));
+    other.pixels = Pixels::Native(tile_rgb((256, 256), [1, 2, 3]));
+    let path = dir.path().join("annotations.dcm");
+    write_dicom(
+        &path,
+        EXPLICIT,
+        "1.2.840.10008.5.1.4.1.1.91.1",
+        &other.data(),
+        &other.pixels,
+    );
+    assert_eq!(claim(&path), Claim::No);
+    assert!(matches!(open(&path), Err(Error::UnsupportedFormat(_))));
+    let path = dir.path().join("slide.dcm");
+    write_dicom(&path, EXPLICIT, WSI, &other.data(), &other.pixels);
+    assert_eq!(claim(&path), Claim::Fallback);
+    // The series it belongs to is found from any other file of the folder,
+    // which is not of its series.
+    let mut second = Instance::volume(9, (256, 256), (256, 256));
+    second.pixels = Pixels::Native(tile_rgb((256, 256), [1, 2, 3]));
+    let mut elsewhere = second.data();
+    elsewhere.text(
+        tags::SERIES_INSTANCE_UID,
+        b"UI",
+        "1.2.826.0.1.3680043.10.77.999",
+    );
+    write_dicom(
+        &dir.path().join("other-series.dcm"),
+        EXPLICIT,
+        WSI,
+        &elsewhere,
+        &second.pixels,
+    );
+    assert_eq!(claim(&path), Claim::Fallback);
+    // A file that cannot be parsed is not this reader's problem to claim.
+    let mut broken = std::fs::read(&path).unwrap();
+    broken.truncate(400);
+    std::fs::write(&path, &broken).unwrap();
+    assert_ne!(claim(&path), Claim::Own);
+}
+
+/// The error opening `instance` (alone in a folder).
+fn refused(instance: &Instance) -> Error {
+    let dir = tempfile::tempdir().unwrap();
+    let path = instance.write(dir.path());
+    open(&path).err().expect("refused")
+}
+
+#[test]
+fn what_cannot_be_read_is_said_when_opening() {
+    let tile = (256, 256);
+    let base = || {
+        let mut image = Instance::volume(1, (256, 256), tile);
+        image.pixels = Pixels::Native(tile_rgb(tile, [1, 2, 3]));
+        image
+    };
+    // Compressions.
+    for (syntax, name) in [
+        (JPEG2000, "JPEG 2000"),
+        ("1.2.840.10008.1.2.4.80", "JPEG-LS"),
+        ("1.2.840.10008.1.2.4.201", "High-Throughput JPEG 2000"),
+        ("1.2.840.10008.1.2.5", "RLE"),
+        ("1.2.840.10008.1.2.4.102", "video"),
+        ("1.2.840.10008.1.2.4.57", "lossless JPEG"),
+        ("1.2.3.4", "an unknown compression"),
+    ] {
+        let mut image = base();
+        image.syntax = syntax;
+        image.pixels = jpeg_frames(vec![jpeg(tile, &tile_rgb(tile, [9, 9, 9]))]);
+        match refused(&image) {
+            Error::Unsupported(message) => assert!(message.contains(name), "{message}"),
+            error => panic!("{syntax}: {error}"),
+        }
+    }
+    // Encodings of the data set.
+    for (syntax, name) in [
+        ("1.2.840.10008.1.2.1.99", "deflated"),
+        ("1.2.840.10008.1.2.2", "big-endian"),
+    ] {
+        let mut image = base();
+        image.syntax = syntax;
+        match refused(&image) {
+            Error::Unsupported(message) => assert!(message.contains(name), "{message}"),
+            error => panic!("{syntax}: {error}"),
+        }
+    }
+    // Pixel formats.
+    let with = |change: &dyn Fn(&mut Instance)| {
+        let mut image = base();
+        change(&mut image);
+        refused(&image)
+    };
+    for (what, error) in [
+        (
+            "16-bit",
+            with(&|image| {
+                image.extra.us(tags::BITS_ALLOCATED, &[16]);
+                image.extra.us(tags::BITS_STORED, &[12]);
+            }),
+        ),
+        (
+            "signed",
+            with(&|image| {
+                image.extra.us(tags::PIXEL_REPRESENTATION, &[1]);
+            }),
+        ),
+        (
+            "2 samples",
+            with(&|image| {
+                image.samples = 2;
+            }),
+        ),
+        (
+            "PALETTE",
+            with(&|image| {
+                image.photometric = "PALETTE COLOR";
+            }),
+        ),
+        (
+            "YBR_ICT",
+            with(&|image| {
+                image.syntax = JPEG;
+                image.photometric = "YBR_ICT";
+                image.pixels = jpeg_frames(vec![jpeg(tile, &tile_rgb(tile, [9, 9, 9]))]);
+            }),
+        ),
+        (
+            "floating-point",
+            with(&|image| {
+                image.extra.bytes(tag(0x7FE0, 0x0008), b"OF", vec![0; 16]);
+                image.pixels = Pixels::Native(Vec::new());
+            }),
+        ),
+    ] {
+        assert!(
+            matches!(&error, Error::Unsupported(message) if message.contains(what)),
+            "{what}: {error}"
+        );
+    }
+    // Structure.
+    let mut no_pixels = base();
+    no_pixels.pixels = Pixels::Native(Vec::new());
+    assert!(matches!(refused(&no_pixels), Error::InvalidFormat(_)));
+    let mut not_volume = base();
+    not_volume.flavor = "LOCALIZER";
+    assert!(matches!(refused(&not_volume), Error::InvalidFormat(_)));
+    let mut no_series = base();
+    no_series.extra.text(tags::SERIES_INSTANCE_UID, b"UI", "");
+    assert!(matches!(refused(&no_series), Error::InvalidFormat(_)));
+}
+
+#[test]
+fn the_first_optical_path_is_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (256, 256);
+    let size = (256, 256);
+    let frames = full_frames(size, tile, 2, 2, |c, r, z, p| {
+        jpeg(tile, &tile_rgb(tile, colour(c, r, z, p * 3)))
+    });
+    let mut image = Instance::volume(1, size, tile);
+    image.syntax = JPEG;
+    image.photometric = "YBR_FULL_422";
+    image.planes = 2;
+    image.optical_paths = vec!["fluo", "brightfield"];
+    image.spacing = Some(0.001);
+    image.frames = frames.len() as u32;
+    image.pixels = jpeg_frames(frames);
+    let path = image.write(dir.path());
+    let wsi = WsiFile::open(&path).unwrap();
+    assert_eq!(wsi.focal_planes(), 2);
+    // The first optical path, its ICC profile and objective.
+    wsi.set_focal_plane(1).unwrap();
+    assert!(close(pixel(&wsi, 0, 100, 100), colour(0, 0, 1, 0)));
+    assert_eq!(
+        wsi.icc_profile().unwrap().as_deref(),
+        Some(&b"icc profile fluo!\0"[..])
+    );
+    assert_eq!(wsi.property("dicom.optical-paths"), Some("2"));
+    assert_eq!(wsi.property("dicom.optical-path-shown"), Some("fluo"));
+    assert!(
+        wsi.properties()
+            .comment
+            .as_deref()
+            .unwrap()
+            .contains("2 optical paths")
+    );
+    assert_eq!(
+        wsi.property("dicom.OpticalPathSequence[1].OpticalPathIdentifier"),
+        Some("brightfield")
+    );
+
+    // One image per optical path: the first in instance order.
+    let dir = tempfile::tempdir().unwrap();
+    for (number, identifier) in [(1u32, "a"), (2, "b")] {
+        let mut image = Instance::volume(number, size, tile);
+        image.optical_paths = vec![identifier];
+        image.pixels = Pixels::Native(tile_rgb(tile, [40 + 100 * number as u8, 1, 1]));
+        image.write(dir.path());
+    }
+    let path = dir.path().join("i002.dcm");
+    assert_eq!(claim(&path), Claim::Fallback, "one plane of two paths");
+    let wsi = open(&path).unwrap();
+    assert_eq!(wsi.properties.levels.len(), 1);
+    let region = Region {
+        x: 0,
+        y: 0,
+        level: 0,
+        width: 4,
+        height: 4,
+    };
+    let mut out = vec![0u8; 64];
+    wsi.source
+        .read_region_into(region, AlphaMode::Straight, &mut out)
+        .unwrap();
+    assert_eq!(&out[..4], &[140, 1, 1, 255]);
+    assert_eq!(wsi.property_map["dicom.optical-path-shown"], "a");
+}
+
+#[test]
+fn sparse_frames_may_belong_to_several_optical_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (128, 128);
+    let mut image = Instance::volume(1, (256, 128), tile);
+    image.full = false;
+    image.optical_paths = vec!["red", "green"];
+    let mut pixels = Vec::new();
+    for (column, path, rgb) in [
+        (0i64, "red", [200u8, 0, 0]),
+        (0, "green", [0, 200, 0]),
+        (128, "red", [200, 0, 0]),
+        (128, "green", [0, 200, 0]),
+    ] {
+        pixels.extend_from_slice(&tile_rgb(tile, rgb));
+        image.per_frame.push(Frame {
+            column,
+            row: 0,
+            z: None,
+            path: Some(path),
+        });
+    }
+    image.frames = 4;
+    image.pixels = Pixels::Native(pixels);
+    image.planes = 1;
+    let path = image.write(dir.path());
+    assert_eq!(claim(&path), Claim::Fallback);
+    let wsi = open(&path).unwrap();
+    let region = Region {
+        x: 0,
+        y: 0,
+        level: 0,
+        width: 256,
+        height: 128,
+    };
+    let mut out = vec![0u8; 256 * 128 * 4];
+    wsi.source
+        .read_region_into(region, AlphaMode::Straight, &mut out)
+        .unwrap();
+    assert_eq!(&out[..4], &[200, 0, 0, 255]);
+    assert_eq!(&out[200 * 4..200 * 4 + 4], &[200, 0, 0, 255]);
+    assert_eq!(wsi.property_map["dicom.optical-paths"], "2");
+}
