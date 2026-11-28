@@ -100,11 +100,11 @@ msgstr "Kleuren zoals gescand (kleurbeheer uit)"
 
 #. Translators: the status line when a slide that is open already is
 #. shown again (its tab is brought to the front).
-#: app/src/callbacks.rs:650 app/src/file_ops.rs:607 app/src/file_ops.rs:1094
+#: app/src/callbacks.rs:650 app/src/file_ops.rs:611 app/src/file_ops.rs:1096
 msgid "Switched to {}"
 msgstr "Overgeschakeld naar {}"
 
-#: app/src/callbacks.rs:688 app/src/file_ops.rs:633
+#: app/src/callbacks.rs:688 app/src/file_ops.rs:637
 msgid "Opened new tab for {}"
 msgstr "Nieuw tabblad geopend voor {}"
 
@@ -118,11 +118,11 @@ msgstr "WSI-bestanden"
 msgid "All files"
 msgstr "Alle bestanden"
 
-#: app/src/callbacks.rs:1282
+#: app/src/callbacks.rs:1326
 msgid "GPU renderer unavailable; using CPU renderer"
 msgstr "GPU-renderer niet beschikbaar; de CPU-renderer wordt gebruikt"
 
-#: app/src/callbacks.rs:2488
+#: app/src/callbacks.rs:2532
 msgid "“{text}” is not an angle: type degrees clockwise, such as {example}"
 msgstr ""
 "“{text}” is geen hoek: typ het aantal graden met de klok mee, zoals {example}"
@@ -466,31 +466,31 @@ msgstr[1] "Bij {n} daarvan is de verwerking mislukt."
 
 #. Translators: {program} is a program that opens folders; {status}
 #. is how it ended, as the system says it ("exit status: 1").
-#: app/src/desktop.rs:208
+#: app/src/desktop.rs:207
 msgid "{program} failed ({status})"
 msgstr "{program} is mislukt ({status})"
 
-#: app/src/desktop.rs:212
+#: app/src/desktop.rs:211
 msgid "no program to open folders was found"
 msgstr "er is geen programma gevonden om mappen te openen"
 
-#: app/src/desktop.rs:213
+#: app/src/desktop.rs:212
 msgid "{} no longer exists"
 msgstr "{} bestaat niet meer"
 
-#: app/src/desktop.rs:215
+#: app/src/desktop.rs:214
 msgid "{} is not an absolute path"
 msgstr "{} is geen absoluut pad"
 
-#: app/src/desktop.rs:218
+#: app/src/desktop.rs:217
 msgid "{} has no parent folder"
 msgstr "{} heeft geen bovenliggende map"
 
-#: app/src/desktop.rs:372
+#: app/src/desktop.rs:375
 msgid "Could not show {} in the file manager"
 msgstr "Kan {} niet tonen in de bestandsbeheerder"
 
-#: app/src/desktop.rs:380 app/src/desktop.rs:397
+#: app/src/desktop.rs:383 app/src/desktop.rs:400
 msgid "Could not open the file manager"
 msgstr "Kan de bestandsbeheerder niet openen"
 
@@ -619,7 +619,7 @@ msgstr "{width} × {height} px, opgeslagen in {path}"
 msgid "Exported {}"
 msgstr "{} geëxporteerd"
 
-#: app/src/export_dialog.rs:1485 app/src/save_copy.rs:618
+#: app/src/export_dialog.rs:1485 app/src/save_copy.rs:621
 msgid "{} is incomplete"
 msgstr "{} is onvolledig"
 
@@ -727,29 +727,29 @@ msgstr "Kleuring: {}"
 msgid "Browsing {}"
 msgstr "Bladeren in {}"
 
-#: app/src/file_ops.rs:719
+#: app/src/file_ops.rs:723
 msgid "Opening {}…"
 msgstr "{} openen…"
 
-#: app/src/file_ops.rs:915
+#: app/src/file_ops.rs:919
 msgid "Could not show {} exactly as asked"
 msgstr "Kan {} niet precies zoals gevraagd weergeven"
 
-#: app/src/file_ops.rs:1018
+#: app/src/file_ops.rs:1020
 msgid "Could not open {name}: {error}"
 msgstr "Kan {name} niet openen: {error}"
 
-#: app/src/file_ops.rs:1025 app/src/launch.rs:957
+#: app/src/file_ops.rs:1027 app/src/launch.rs:998
 msgid "Could not open {}"
 msgstr "Kan {} niet openen"
 
-#: app/src/file_ops.rs:1084
+#: app/src/file_ops.rs:1086
 msgid "Opened {name} ({n} level)"
 msgid_plural "Opened {name} ({n} levels)"
 msgstr[0] "{name} geopend ({n} niveau)"
 msgstr[1] "{name} geopend ({n} niveaus)"
 
-#: app/src/file_ops.rs:1121
+#: app/src/file_ops.rs:1123
 msgid "{n} focal plane"
 msgid_plural "{n} focal planes"
 msgstr[0] "{n} focusvlak"
@@ -757,13 +757,13 @@ msgstr[1] "{n} focusvlakken"
 
 #. Translators: after the colon, the keys that step through the
 #. focal planes.
-#: app/src/file_ops.rs:1126
+#: app/src/file_ops.rs:1128
 msgid "{n} focal plane: {keys}"
 msgid_plural "{n} focal planes: {keys}"
 msgstr[0] "{n} focusvlak: {keys}"
 msgstr[1] "{n} focusvlakken: {keys}"
 
-#: app/src/file_ops.rs:1135
+#: app/src/file_ops.rs:1137
 msgid "{n} time point"
 msgid_plural "{n} time points"
 msgstr[0] "{n} tijdstip"
@@ -771,7 +771,7 @@ msgstr[1] "{n} tijdstippen"
 
 #. Translators: after the colon, the keys that step through the
 #. time points.
-#: app/src/file_ops.rs:1140
+#: app/src/file_ops.rs:1142
 msgid "{n} time point: {keys}"
 msgid_plural "{n} time points: {keys}"
 msgstr[0] "{n} tijdstip: {keys}"
@@ -2338,13 +2338,13 @@ msgid "The language could not be saved for the next start: {}"
 msgstr "De taal kon niet worden opgeslagen voor de volgende start: {}"
 
 #. Translators: the status bar's text when there is nothing to report.
-#: app/src/i18n.rs:414 app/ui/app-window.slint:90
+#: app/src/i18n.rs:414 app/ui/app-window.slint:91
 msgctxt "AppWindow"
 msgid "Ready"
 msgstr "Gereed"
 
 #. Translators: a length in inches ("1.00 in").
-#: app/src/interaction/measure.rs:238 app/src/ui_update.rs:864
+#: app/src/interaction/measure.rs:238 app/src/ui_update.rs:878
 msgid "{} in"
 msgstr "{} in"
 
@@ -2353,35 +2353,35 @@ msgstr "{} in"
 msgid "{} in²"
 msgstr "{} in²"
 
-#: app/src/launch.rs:277
+#: app/src/launch.rs:290
 msgid "{} is not a number"
 msgstr "{} is geen getal"
 
-#: app/src/launch.rs:278
+#: app/src/launch.rs:291
 msgid "{} is not a finite number"
 msgstr "{} is geen eindig getal"
 
-#: app/src/launch.rs:279
+#: app/src/launch.rs:292
 msgid "{} is negative"
 msgstr "{} is negatief"
 
 #. Translators: "px" (pixels) and "um" (micrometres) are typed as
 #. they are.
-#: app/src/launch.rs:283
+#: app/src/launch.rs:296
 msgid "unknown unit {unit} in {text} (use px or um)"
 msgstr "onbekende eenheid {unit} in {text} (gebruik px of um)"
 
-#: app/src/launch.rs:288
+#: app/src/launch.rs:301
 msgid "{text} is out of range (more than 0, at most {max})"
 msgstr "{text} valt buiten het bereik (meer dan 0, maximaal {max})"
 
-#: app/src/launch.rs:292
+#: app/src/launch.rs:305
 msgid "links cannot open devices"
 msgstr "links kunnen geen apparaten openen"
 
 #. Translators: trusted_link_servers and config.toml are names in
 #. eov's settings file; keep them as they are.
-#: app/src/launch.rs:296
+#: app/src/launch.rs:309
 msgid ""
 "links to network folders are only followed for servers listed in "
 "trusted_link_servers in config.toml ({} is not)"
@@ -2389,73 +2389,86 @@ msgstr ""
 "links naar netwerkmappen worden alleen gevolgd voor servers die in "
 "trusted_link_servers in config.toml staan ({} staat er niet in)"
 
-#: app/src/launch.rs:299
+#. Translators: a link (eov://…) asked to open a slide from a
+#. server (an address such as omero://server/…), which eov does
+#. only for servers the user listed. trusted_link_servers and
+#. config.toml are names in eov's settings file; keep them as
+#. they are.
+#: app/src/launch.rs:318
+msgid ""
+"links to slides on servers are only followed for servers listed in "
+"trusted_link_servers in config.toml ({} is not)"
+msgstr ""
+"links naar preparaten op servers worden alleen gevolgd voor servers die in "
+"trusted_link_servers in config.toml staan ({} staat er niet in)"
+
+#: app/src/launch.rs:321
 msgid "not an eov link"
 msgstr "geen eov-link"
 
 #. Translators: "eov://open?path=…" is how a link looks; keep
 #. it as it is.
-#: app/src/launch.rs:304
+#: app/src/launch.rs:326
 msgid "unknown action {} (links look like eov://open?path=…)"
 msgstr "onbekende actie {} (links zien eruit als eov://open?path=…)"
 
 #. Translators: about a link (eov://…) whose text is broken:
 #. "%" must be followed by two hexadecimal digits.
-#: app/src/launch.rs:311
+#: app/src/launch.rs:333
 msgid "a % is not followed by two hex digits"
 msgstr "na een % volgen geen twee hexadecimale tekens"
 
-#: app/src/launch.rs:313
+#: app/src/launch.rs:335
 msgid "the path is not valid UTF-8"
 msgstr "het pad is geen geldige UTF-8"
 
 #. Translators: a "file URI" is a "file://…" address, as file
 #. managers pass files.
-#: app/src/launch.rs:317
+#: app/src/launch.rs:339
 msgid "not a valid file URI ({})"
 msgstr "geen geldige bestands-URI ({})"
 
-#: app/src/launch.rs:319
+#: app/src/launch.rs:341
 msgid "not a file URI"
 msgstr "geen bestands-URI"
 
-#: app/src/launch.rs:321
+#: app/src/launch.rs:343
 msgid "the file is on another computer ({})"
 msgstr "het bestand staat op een andere computer ({})"
 
-#: app/src/launch.rs:323
+#: app/src/launch.rs:345
 msgid "not a local file"
 msgstr "geen lokaal bestand"
 
 #. Translators: "path=…" is the part of the link that names
 #. the slide; keep it as it is.
-#: app/src/launch.rs:327
+#: app/src/launch.rs:349
 msgid "the link names no slide (path=…)"
 msgstr "de link noemt geen preparaat (path=…)"
 
-#: app/src/launch.rs:330
+#: app/src/launch.rs:352
 msgid "the slide's path must be absolute, not {}"
 msgstr "het pad van het preparaat moet absoluut zijn, niet {}"
 
-#: app/src/launch.rs:332
+#: app/src/launch.rs:354
 msgid "give x and y in the same unit"
 msgstr "geef x en y in dezelfde eenheid op"
 
-#: app/src/launch.rs:333
+#: app/src/launch.rs:355
 msgid "the link gives only one of x and y"
 msgstr "de link geeft slechts één van x en y op"
 
-#: app/src/launch.rs:334
+#: app/src/launch.rs:356
 msgid "no such file or folder"
 msgstr "bestand of map bestaat niet"
 
 #. Translators: about --goto and --zoom on the command line,
 #. given without a slide to open.
-#: app/src/launch.rs:338
+#: app/src/launch.rs:360
 msgid "there is no slide to show at that place"
 msgstr "er is geen preparaat om op die plek weer te geven"
 
-#: app/src/launch.rs:862
+#: app/src/launch.rs:903
 msgid ""
 "The slide records no pixel size, so a position in micrometres cannot be "
 "found."
@@ -2465,12 +2478,12 @@ msgstr ""
 
 #. Translators: a position (x, y) on the slide, then the
 #. slide's size.
-#: app/src/launch.rs:872
+#: app/src/launch.rs:913
 msgid "{x}, {y} is outside the slide ({width} × {height} pixels)."
 msgstr "{x}, {y} ligt buiten het preparaat ({width} × {height} pixels)."
 
 #. Translators: a magnification such as "20x" follows "at".
-#: app/src/launch.rs:880
+#: app/src/launch.rs:921
 msgid ""
 "The slide records neither its objective nor its pixel size, so it cannot be "
 "shown at {}."
@@ -2480,7 +2493,7 @@ msgstr ""
 
 #. Translators: {n} (2 or more) of the files given on the
 #. command line or handed over could not be opened.
-#: app/src/launch.rs:964
+#: app/src/launch.rs:1005
 msgid "Could not open {n} of the given files"
 msgid_plural "Could not open {n} of the given files"
 msgstr[0] "Kan {n} van de opgegeven bestanden niet openen"
@@ -2489,17 +2502,17 @@ msgstr[1] "Kan {n} van de opgegeven bestanden niet openen"
 #. Translators: a line of the list of files (or links)
 #. that could not be opened: the file as it was given,
 #. then why.
-#: app/src/launch.rs:974
+#: app/src/launch.rs:1015
 msgid "{file}: {reason}"
 msgstr "{file}: {reason}"
 
-#: app/src/main.rs:400
+#: app/src/main.rs:401
 msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr ""
 "GPU-renderer niet beschikbaar; preparaten worden door de CPU-renderer "
 "getekend"
 
-#: app/src/main.rs:459
+#: app/src/main.rs:460
 msgid "Unknown language"
 msgstr "Onbekende taal"
 
@@ -2642,6 +2655,26 @@ msgstr ""
 #: app/src/model_store/mod.rs:1108
 msgid "the model's main file went missing from the store"
 msgstr "het hoofdbestand van het model ontbreekt in de opslag"
+
+#. Translators: in the Open Address dialog; after "with", the beginnings
+#. of the addresses the installed plugins open, such as "omero://".
+#: app/src/open_address.rs:32
+msgid ""
+"The address of a slide on an image server. Installed plugins open addresses "
+"that start with {}."
+msgstr ""
+"Het adres van een preparaat op een beeldserver. Geïnstalleerde plug-ins "
+"openen adressen die beginnen met {}."
+
+#. Translators: in the Open Address dialog, when what was typed is
+#. not an address such as omero://server/image/1.
+#: app/src/open_address.rs:51
+msgid "{} is not the address of a slide (scheme://…)"
+msgstr "{} is geen adres van een preparaat (schema://…)"
+
+#: app/src/open_address.rs:57
+msgid "No installed plugin opens {} addresses"
+msgstr "Geen geïnstalleerde plug-in opent {}-adressen"
 
 #: app/src/plugin_runtime/contributions.rs:74
 msgid "Hotkey '{key}' of {owner} was ignored: it is an empty key."
@@ -3460,21 +3493,21 @@ msgstr ""
 
 #. Translators: the size of the region of interest, then the position
 #. of its top-left corner on the slide.
-#: app/src/save_copy.rs:366
+#: app/src/save_copy.rs:369
 msgid "{width} × {height} px at {x}, {y}"
 msgstr "{width} × {height} px op {x}, {y}"
 
-#: app/src/save_copy.rs:489
+#: app/src/save_copy.rs:492
 msgid "Saving {}"
 msgstr "{} opslaan"
 
-#: app/src/save_copy.rs:501
+#: app/src/save_copy.rs:504
 msgid "{done} of {n} tile"
 msgid_plural "{done} of {n} tiles"
 msgstr[0] "{done} van {n} tegel"
 msgstr[1] "{done} van {n} tegels"
 
-#: app/src/save_copy.rs:592 app/src/slide_info.rs:127
+#: app/src/save_copy.rs:595 app/src/slide_info.rs:127
 msgid "{n} level"
 msgid_plural "{n} levels"
 msgstr[0] "{n} niveau"
@@ -3484,32 +3517,32 @@ msgstr[1] "{n} niveaus"
 #. macro and thumbnail images and with no properties but the
 #. pixel size, objective power and stain; text or marks
 #. inside the scanned tissue image are kept.
-#: app/src/save_copy.rs:600
+#: app/src/save_copy.rs:603
 msgid "de-identified"
 msgstr "gede-identificeerd"
 
 #. Translators: facts about the copy ("1024 × 768 px, 3
 #. levels, 12 MB"), then where it was saved.
-#: app/src/save_copy.rs:605
+#: app/src/save_copy.rs:608
 msgid "{facts}, saved to {path}"
 msgstr "{facts}, opgeslagen in {path}"
 
-#: app/src/save_copy.rs:611
+#: app/src/save_copy.rs:614
 msgid "Saved {}"
 msgstr "{} opgeslagen"
 
-#: app/src/save_copy.rs:627
+#: app/src/save_copy.rs:630
 msgid "Copy cancelled; nothing was saved"
 msgstr "Kopiëren geannuleerd; er is niets opgeslagen"
 
-#: app/src/save_copy.rs:630
+#: app/src/save_copy.rs:633
 msgid "Could not save {}"
 msgstr "Kan {} niet opslaan"
 
 #. Translators: {n} tiles of the slide could not be read for a copy
 #. of it (the form follows {n}); {total} is the number of tiles of
 #. the copy. The copy shows the slide's background colour there.
-#: app/src/save_copy.rs:648
+#: app/src/save_copy.rs:651
 msgid ""
 "{n} tile of {total} could not be read from the slide and shows its "
 "background colour."
@@ -3524,36 +3557,36 @@ msgstr[1] ""
 "tonen de achtergrondkleur van het preparaat."
 
 #. Translators: {error} says why the slide's label image was not copied.
-#: app/src/save_copy.rs:668
+#: app/src/save_copy.rs:671
 msgid "the label image was not copied: {error}"
 msgstr "het label is niet gekopieerd: {error}"
 
 #. Translators: {error} says why the slide's macro image (a photo of
 #. the whole glass) was not copied.
-#: app/src/save_copy.rs:671
+#: app/src/save_copy.rs:674
 msgid "the macro image was not copied: {error}"
 msgstr "de macro-opname is niet gekopieerd: {error}"
 
 #. Translators: {error} says why the slide's thumbnail image was not copied.
-#: app/src/save_copy.rs:673
+#: app/src/save_copy.rs:676
 msgid "the thumbnail image was not copied: {error}"
 msgstr "de miniatuur is niet gekopieerd: {error}"
 
 #. Translators: an extra image of the slide, by the name the file
 #. gives it ({name}, not translated), was not copied; {error} says why.
-#: app/src/save_copy.rs:677
+#: app/src/save_copy.rs:680
 msgid "the extra image {name} was not copied: {error}"
 msgstr "de extra afbeelding {name} is niet gekopieerd: {error}"
 
 #. Translators: {error} says why the slide's colour profile
 #. was not copied.
-#: app/src/save_copy.rs:685
+#: app/src/save_copy.rs:688
 msgid "the ICC profile was not copied: {error}"
 msgstr "het ICC-profiel is niet gekopieerd: {error}"
 
 #. Translators: a file type: a TIFF file holding the slide at
 #. several resolutions.
-#: app/src/save_copy.rs:696
+#: app/src/save_copy.rs:699
 msgid "Pyramidal TIFF"
 msgstr "Piramidale TIFF"
 
@@ -4066,19 +4099,25 @@ msgid_plural "{shown} of {n} items"
 msgstr[0] "{shown} van {n} item"
 msgstr[1] "{shown} van {n} items"
 
-#: app/src/ui_update.rs:686 app/src/ui_update.rs:747
+#: app/src/ui_update.rs:686 app/src/ui_update.rs:761
 msgid "Open Folder…"
 msgstr "Map openen…"
 
-#: app/src/ui_update.rs:696
+#. Translators: a menu item that opens a slide on an image
+#. server by its address (omero://server/…), not a file.
+#: app/src/ui_update.rs:699
+msgid "Open Address…"
+msgstr "Adres openen…"
+
+#: app/src/ui_update.rs:710
 msgid "No recent files"
 msgstr "Geen recente bestanden"
 
-#: app/src/ui_update.rs:727
+#: app/src/ui_update.rs:741
 msgid "Clear Recent Files"
 msgstr "Recente bestanden wissen"
 
-#: app/src/ui_update.rs:757
+#: app/src/ui_update.rs:771
 msgid "No opened folders"
 msgstr "Geen geopende mappen"
 
@@ -5553,119 +5592,119 @@ msgstr ""
 msgid "100% = 1 image pixel per display pixel"
 msgstr "100% = 1 beeldpixel per schermpixel"
 
-#: app/ui/app-window.slint:159 app/ui/app-window.slint:2064
+#: app/ui/app-window.slint:160 app/ui/app-window.slint:2091
 msgctxt "AppWindow"
 msgid "Confirm"
 msgstr "Bevestigen"
 
-#: app/ui/app-window.slint:160 app/ui/app-window.slint:2000
+#: app/ui/app-window.slint:161 app/ui/app-window.slint:2027
 msgctxt "AppWindow"
 msgid "Cancel"
 msgstr "Annuleren"
 
-#: app/ui/app-window.slint:297
+#: app/ui/app-window.slint:304
 msgctxt "AppWindow"
 msgid "Distance"
 msgstr "Afstand"
 
-#: app/ui/app-window.slint:315
+#: app/ui/app-window.slint:322
 msgctxt "AppWindow"
 msgid "A–Z"
 msgstr "A–Z"
 
-#: app/ui/app-window.slint:867
+#: app/ui/app-window.slint:879
 msgctxt "AppWindow"
 msgid "Close"
 msgstr "Sluiten"
 
-#: app/ui/app-window.slint:875
+#: app/ui/app-window.slint:887
 msgctxt "AppWindow"
 msgid "Close Others"
 msgstr "Andere sluiten"
 
-#: app/ui/app-window.slint:883
+#: app/ui/app-window.slint:895
 msgctxt "AppWindow"
 msgid "Close to the Right"
 msgstr "Rechts hiervan sluiten"
 
-#: app/ui/app-window.slint:891
+#: app/ui/app-window.slint:903
 msgctxt "AppWindow"
 msgid "Close All"
 msgstr "Alle sluiten"
 
-#: app/ui/app-window.slint:899 app/ui/app-window.slint:1186
+#: app/ui/app-window.slint:911 app/ui/app-window.slint:1198
 msgctxt "AppWindow"
 msgid "Open Containing Folder"
 msgstr "Bijbehorende map openen"
 
-#: app/ui/app-window.slint:907 app/ui/app-window.slint:1194
+#: app/ui/app-window.slint:919 app/ui/app-window.slint:1206
 msgctxt "AppWindow"
 msgid "Copy Path"
 msgstr "Pad kopiëren"
 
-#: app/ui/app-window.slint:915
+#: app/ui/app-window.slint:927
 msgctxt "AppWindow"
 msgid "Slide Information"
 msgstr "Preparaatinformatie"
 
-#: app/ui/app-window.slint:923
+#: app/ui/app-window.slint:935
 msgctxt "AppWindow"
 msgid "Save a Copy of the Slide…"
 msgstr "Kopie van het preparaat opslaan…"
 
-#: app/ui/app-window.slint:931
+#: app/ui/app-window.slint:943
 msgctxt "AppWindow"
 msgid "Split Right"
 msgstr "Rechts splitsen"
 
-#: app/ui/app-window.slint:1170
+#: app/ui/app-window.slint:1182
 msgctxt "AppWindow"
 msgid "Open"
 msgstr "Openen"
 
-#: app/ui/app-window.slint:1178
+#: app/ui/app-window.slint:1190
 msgctxt "AppWindow"
 msgid "Open in New Tab"
 msgstr "Openen in nieuw tabblad"
 
 #. The border's colour, for assistive technology.
-#: app/ui/app-window.slint:1376
+#: app/ui/app-window.slint:1388
 msgctxt "AppWindow"
 msgid "Error"
 msgstr "Fout"
 
 #. The border's colour, for assistive technology.
-#: app/ui/app-window.slint:1376
+#: app/ui/app-window.slint:1388
 msgctxt "AppWindow"
 msgid "Warning"
 msgstr "Waarschuwing"
 
-#: app/ui/app-window.slint:1425 app/ui/app-window.slint:1444
+#: app/ui/app-window.slint:1437 app/ui/app-window.slint:1456
 msgctxt "AppWindow"
 msgid "Bilinear (Low Quality)"
 msgstr "Bilineair (lage kwaliteit)"
 
-#: app/ui/app-window.slint:1460 app/ui/app-window.slint:1479
+#: app/ui/app-window.slint:1472 app/ui/app-window.slint:1491
 msgctxt "AppWindow"
 msgid "Trilinear (Balanced)"
 msgstr "Trilineair (gebalanceerd)"
 
-#: app/ui/app-window.slint:1495 app/ui/app-window.slint:1514
+#: app/ui/app-window.slint:1507 app/ui/app-window.slint:1526
 msgctxt "AppWindow"
 msgid "Lanczos-3 (High Quality)"
 msgstr "Lanczos-3 (hoge kwaliteit)"
 
-#: app/ui/app-window.slint:1537 app/ui/app-window.slint:1556
+#: app/ui/app-window.slint:1549 app/ui/app-window.slint:1568
 msgctxt "AppWindow"
 msgid "Show Pixels Above 100%"
 msgstr "Pixels tonen boven 100%"
 
-#: app/ui/app-window.slint:1938 app/ui/app-window.slint:1968
+#: app/ui/app-window.slint:1965 app/ui/app-window.slint:1995
 msgctxt "AppWindow"
 msgid "Lanczos Filtering (CPU)"
 msgstr "Lanczos-filtering (CPU)"
 
-#: app/ui/app-window.slint:1976
+#: app/ui/app-window.slint:2003
 msgctxt "AppWindow"
 msgid ""
 "Lanczos-3 filtering on the CPU renderer is very slow and will significantly "
@@ -5680,7 +5719,7 @@ msgstr ""
 "\n"
 "Weet u zeker dat u deze wilt inschakelen?"
 
-#: app/ui/app-window.slint:2033 app/ui/app-window.slint:2049
+#: app/ui/app-window.slint:2060 app/ui/app-window.slint:2076
 msgctxt "AppWindow"
 msgid "Use Trilinear"
 msgstr "Trilineair gebruiken"
@@ -6942,6 +6981,26 @@ msgstr "Inzoomen"
 msgctxt "ZoomSlider"
 msgid "Zoom out"
 msgstr "Uitzoomen"
+
+#: app/ui/open-address-dialog.slint:24 app/ui/open-address-dialog.slint:51
+msgctxt "OpenAddressDialog"
+msgid "Open Address"
+msgstr "Adres openen"
+
+#: app/ui/open-address-dialog.slint:85
+msgctxt "OpenAddressDialog"
+msgid "Address"
+msgstr "Adres"
+
+#: app/ui/open-address-dialog.slint:108 app/ui/open-address-dialog.slint:120
+msgctxt "OpenAddressDialog"
+msgid "Cancel"
+msgstr "Annuleren"
+
+#: app/ui/open-address-dialog.slint:135 app/ui/open-address-dialog.slint:147
+msgctxt "OpenAddressDialog"
+msgid "Open"
+msgstr "Openen"
 
 #: app/ui/panes.slint:327
 msgctxt "PaneView"
