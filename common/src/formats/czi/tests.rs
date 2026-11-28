@@ -1496,6 +1496,34 @@ fn real_samples() {
             parsed.metadata.microscope,
         );
         println!("{} properties", parsed.metadata.properties.len());
+        // The first bytes of some subblocks' data (JPEG XR starts with
+        // 49 49 BC 01), read with the header parsing every read uses.
+        {
+            let container = Container::whole(&parsed.file);
+            let entries =
+                zisraw::directory(&container, &parsed.header, zisraw::MAX_ENTRIES).unwrap();
+            for index in [0, entries.len() / 2, entries.len() - 1] {
+                let entry = &entries[index];
+                match zisraw::subblock_data(
+                    &container,
+                    entry.position,
+                    entry.pixel_type,
+                    entry.compression,
+                ) {
+                    Ok(data) => {
+                        let head = parsed
+                            .file
+                            .read_vec_at(data.offset, data.len.min(8))
+                            .unwrap();
+                        println!(
+                            "subblock {index}: {} bytes at {}: {head:02x?}",
+                            data.len, data.offset
+                        );
+                    }
+                    Err(error) => println!("subblock {index}: {error}"),
+                }
+            }
+        }
         for image in &parsed.associated {
             println!("associated {} {}x{}", image.name, image.width, image.height);
             match associated::decode(&parsed.file, image) {

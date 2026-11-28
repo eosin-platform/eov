@@ -27,8 +27,8 @@
 //!   images.
 //! - Uncompressed, JPEG, LZW, zstd and zstd-with-header data (HiLo byte
 //!   packing included). JPEG XR, which Zeiss slide scanners use by
-//!   default, has no decoder in eov: such a file is refused when it opens
-//!   (unless OpenSlide reads it, which it does not either).
+//!   default, has no decoder in eov (nor in OpenSlide): such a file is
+//!   refused when it opens, saying so.
 
 mod associated;
 mod decode;
