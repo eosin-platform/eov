@@ -55,7 +55,7 @@ Findings marked *re-verified* were checked again directly in the source by the l
 
 ## Status after the 1.0 improvement pass
 
-*Updated 2026-11-26 (localisation), at `eov` master @ `d65aa7c` plus uncommitted work, version 1.0.0 (every component, plugins included, moved to 1.0.0; eov-plugin-api is 1.1.0 since localisation).*
+*Updated 2026-11-28 (SH-10), at `eov` @ `e6da39c`, version 1.1.1 (eov, eov-common and eov-plugin-api).*
 
 The findings in §§3–13 describe the audited 0.4.9 revision and are left as written. This section records what the 1.0 pass changed. "Where" lists the commits in this repository that made the change. For the annotations, cellaris and gamepad submodules it lists the superproject commits that recorded the submodule; the fixes themselves are commits in those repositories. eovae lives in this repository.
 
@@ -66,17 +66,16 @@ The findings in §§3–13 describe the audited 0.4.9 revision and are left as w
 | Rendering | 10 | 10 | – | – | – |
 | Colour, export, dataset | 20 | 20 | – | – | – |
 | App state and interaction | 16 | 16 | – | – | – |
-| Shell, CLI, config, docs | 20 | 19 | 1 | – | – |
+| Shell, CLI, config, docs | 20 | 20 | – | – | – |
 | Install, update, packaging | 15 | 15 | – | – | – |
 | Annotations plugin | 18 | 18 | – | – | – |
 | eovae plugin | 17 | 17 | – | – | – |
 | Cellaris plugin | 11 | 11 | – | – | – |
 | Gamepad plugin | 8 | 8 | – | – | – |
-| **Total** | **169** | **168** | **1** | **0** | **0** |
+| **Total** | **169** | **169** | **0** | **0** | **0** |
 
 ### What is still open
 
-- **SH-10** (partly fixed): The UI no longer freezes, and a failed copy says what to do instead. Copying images in the Flatpak under Wayland still needs arboard's `wayland-data-control` feature (its crates were not available offline) or X11 access in the Flatpak manifest.
 - §14.3 **Philips iSyntax** (not done): Plugins can now add slide formats (`[[slide_formats]]`); a reader needs a library outside OpenSlide (e.g. libisyntax), and none ships.
 - §14.3 **Olympus/Evident VSI, Leica LIF** (not done): Plugins can now add slide formats; a reader needs a Bio-Formats-class library, and none ships.
 - §14.3 **Z-stacks / focal planes** (partly): OME-TIFF Z-stacks and time series: Ctrl+↑/↓ and the HUD's Z stepper step through the focal planes, Ctrl+→/← and the T stepper through the time points, with the minimap, copies, Slide Information and the Channels panel following. Vendor Z-stacks (NDPI, VMS, multi-focal DICOM) are read through OpenSlide, which exposes one plane.
@@ -176,7 +175,7 @@ The findings in §§3–13 describe the audited 0.4.9 revision and are left as w
 | SH-7 | Medium | Launch arguments: one bad path aborts startup, commas split file names, and `file://` U… | Fixed | `3b5904d` |  |
 | SH-8 | Medium | No single-instance mode and no OS file associations | Fixed | `3b5904d` `6f0e048` | Single instance, `eov://` deep links and OS file associations. |
 | SH-9 | Medium | Drag-and-drop doesn't work on Wayland | Fixed | `81ee8b7` | winit does not deliver drops on Wayland; the limitation and the alternatives are documented. |
-| SH-10 | Medium | Copying an image to the clipboard freezes the UI for up to 2 s on Linux, and doesn't wo… | **Partly fixed** | `bbe4d29` `38a5911` | The UI no longer freezes, and a failed copy says what to do instead. Copying images in the Flatpak under Wayland still needs arboard's `wayland-data-control` feature (its crates were not available offline) or X11 access in the Flatpak manifest. |
+| SH-10 | Medium | Copying an image to the clipboard freezes the UI for up to 2 s on Linux, and doesn't wo… | Fixed | `bbe4d29` `38a5911` `e6da39c` | The UI no longer freezes, and a failed copy says what to do instead. On Wayland eov copies through its window's own connection (`wl_data_device`), so the Flatpak needs no X11 for Copy View or the text copies; GNOME offers no data-control protocol, which arboard's `wayland-data-control` feature would have needed. |
 | SH-11 | Medium | Opening slides and browsing folders block the UI thread | Fixed | `de3a598` `2cedb1b` |  |
 | SH-12 | Medium | Plugin packages are extracted synchronously before the window appears, and the extracti… | Fixed | `1b61d70` |  |
 | SH-13 | Medium | One misbehaving plugin takes down the host, and there is no safe mode | Fixed | `34ba416` `383b52c` | `--safe-mode`; a plugin that panics is quarantined. |
