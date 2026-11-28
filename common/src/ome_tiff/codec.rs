@@ -246,7 +246,7 @@ fn decode_zstd(input: &[u8], out: &mut [u8]) -> std::result::Result<(), String> 
 
 /// Joins shared `JPEGTables` (an abbreviated stream of quantisation and
 /// Huffman tables) with an abbreviated tile stream into one JPEG.
-fn with_tables<'a>(tables: Option<&[u8]>, data: &'a [u8]) -> std::borrow::Cow<'a, [u8]> {
+pub(crate) fn with_tables<'a>(tables: Option<&[u8]>, data: &'a [u8]) -> std::borrow::Cow<'a, [u8]> {
     const SOI: [u8; 2] = [0xFF, 0xD8];
     const EOI: [u8; 2] = [0xFF, 0xD9];
     match tables {

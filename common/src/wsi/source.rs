@@ -1,15 +1,18 @@
 //! The backends a [`WsiFile`](super::WsiFile) reads slides through.
 //!
-//! [`open`] picks one per file: eov's OME-TIFF reader
-//! ([`crate::ome_tiff`]) for OME-TIFF and Akoya QPTIFF, recognised by their
-//! extensions or by OME-XML or PerkinElmer-QPI XML in the first
-//! ImageDescription, and OpenSlide
-//! ([`super::openslide_source`]) for everything else; files OpenSlide
-//! cannot open go to an external reader that claims their extension
-//! ([`super::external`]: plugins' slide sources). The rest of eov only
-//! sees `WsiFile`: a backend reads regions of real levels and associated
-//! images, and `WsiFile` builds synthetic levels, thumbnails and tiles on
-//! top, the same way for every backend.
+//! [`open`] picks one per file: eov's own readers ([`crate::formats`]) for
+//! the formats they claim (VSI, LIF, iSyntax, fluorescence CZI,
+//! multi-focal DICOM), eov's OME-TIFF reader ([`crate::ome_tiff`]) for
+//! OME-TIFF and Akoya QPTIFF, recognised by their extensions or by OME-XML
+//! or PerkinElmer-QPI XML in the first ImageDescription, and OpenSlide
+//! ([`super::openslide_source`]) for everything else, with the focal planes
+//! it leaves out of NDPI and VMS Z-stacks added by
+//! [`crate::formats::zplanes`]. A file OpenSlide cannot open goes to a
+//! built-in reader that reads what OpenSlide does not, then to an external
+//! reader that claims its extension ([`super::external`]: plugins' slide
+//! sources). The rest of eov only sees `WsiFile`: a backend reads regions
+//! of real levels and associated images, and `WsiFile` builds synthetic
+//! levels, thumbnails and tiles on top, the same way for every backend.
 
 use super::{AlphaMode, AssociatedImage, SlideHealth, WsiProperties};
 use crate::channels::{ChannelDisplay, ChannelSet, Compositor};
@@ -169,6 +172,15 @@ pub(crate) struct Opened {
 /// (it reads some RGB OME-TIFFs, e.g. with compressions eov does not
 /// decode); when both fail, the OME-TIFF reader's error says more.
 pub(crate) fn open(path: &Path) -> Result<Opened> {
+    let claimed = crate::formats::claimed(path);
+    if let Some((format, crate::formats::Claim::Own)) = claimed {
+        debug!(
+            "Opening {} with eov's {} reader",
+            path.display(),
+            format.name
+        );
+        return (format.open)(path);
+    }
     if crate::ome_tiff::has_own_extension(path) || crate::ome_tiff::is_own_tiff(path) {
         match crate::ome_tiff::open(path) {
             Ok(opened) => return Ok(opened),
@@ -188,11 +200,23 @@ pub(crate) fn open(path: &Path) -> Result<Opened> {
         }
     }
     match super::openslide_source::open(path) {
-        Ok(opened) => Ok(opened),
-        // Formats eov does not read: a plugin's slide source may.
-        Err(error) => match super::external::opener_for(path) {
-            Some(opener) => super::external::open(path, opener.as_ref()),
-            None => Err(error),
-        },
+        Ok(opened) => Ok(crate::formats::zplanes::extend(path, opened)),
+        Err(error) => {
+            // What OpenSlide does not read of a format eov reads too.
+            if let Some((format, crate::formats::Claim::Fallback)) = claimed {
+                match (format.open)(path) {
+                    Ok(opened) => return Ok(opened),
+                    // The reader knows the file and says what it cannot
+                    // decode: more useful than OpenSlide's message.
+                    Err(own @ Error::Unsupported(_)) => return Err(own),
+                    Err(own) => debug!("eov's {} reader failed too: {own}", format.name),
+                }
+            }
+            // Formats eov does not read: a plugin's slide source may.
+            match super::external::opener_for(path) {
+                Some(opener) => super::external::open(path, opener.as_ref()),
+                None => Err(error),
+            }
+        }
     }
 }

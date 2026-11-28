@@ -23,6 +23,13 @@ const SHARDS: usize = 16;
 pub(crate) const MIN_CAPACITY: usize = 128 << 20;
 pub(crate) const MAX_CAPACITY: usize = 1 << 30;
 
+static NEXT_SLIDE_ID: AtomicU64 = AtomicU64::new(1);
+
+/// A new id for an open slide's chunks (unique in the process).
+pub(crate) fn next_slide_id() -> u64 {
+    NEXT_SLIDE_ID.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Identifies a chunk: the slide (a per-open id), the IFD (by offset) and
 /// the chunk index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

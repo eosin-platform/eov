@@ -53,7 +53,7 @@ use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tracing::{debug, warn};
 
 /// `openslide.vendor` of slides this reader opens.
@@ -85,8 +85,6 @@ const MAX_FOCAL_PLANES: u64 = 512;
 /// Planes (focal planes × time points) offered at most; later time points
 /// are not shown.
 const MAX_PLANE_STACKS: u64 = 4096;
-
-static NEXT_SLIDE_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Whether the file name ends in an OME-TIFF extension.
 pub(crate) fn has_ome_extension(path: &Path) -> bool {
@@ -152,7 +150,7 @@ struct ChunkReader {
 impl ChunkReader {
     fn new(tiff: TiffFile) -> Self {
         Self {
-            id: NEXT_SLIDE_ID.fetch_add(1, Ordering::Relaxed),
+            id: cache::next_slide_id(),
             tiff,
             bad: Mutex::new(HashMap::new()),
             last_error: Mutex::new(None),

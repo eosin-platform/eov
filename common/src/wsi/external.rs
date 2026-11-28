@@ -9,6 +9,7 @@
 //! turns that into a [`SlideSource`]: level-0 coordinates, the parts outside
 //! the slide as "no data", large reads in parts, and the alpha modes.
 
+use super::pixels::straight_to_mode as convert;
 use super::source::{Opened, Region, SlideSource};
 use super::{AlphaMode, AssociatedImage, SlideBounds, SlideHealth, WsiLevel, WsiProperties};
 use crate::imaging::RgbaImageData;
@@ -397,35 +398,6 @@ impl SlideSource for ExternalSource {
     }
 
     fn clear_bad_regions(&self) {}
-}
-
-/// A straight RGBA pixel in `mode`.
-fn convert([r, g, b, a]: [u8; 4], mode: AlphaMode, background: [u8; 3]) -> [u8; 4] {
-    match mode {
-        AlphaMode::Straight => {
-            if a == 0 {
-                [0, 0, 0, 0]
-            } else {
-                [r, g, b, a]
-            }
-        }
-        AlphaMode::Premultiplied => {
-            let mul = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
-            [mul(r), mul(g), mul(b), a]
-        }
-        AlphaMode::Composited => {
-            let blend = |c: u8, bg: u8| {
-                ((u16::from(c) * u16::from(a) + u16::from(bg) * (255 - u16::from(a)) + 127) / 255)
-                    as u8
-            };
-            [
-                blend(r, background[0]),
-                blend(g, background[1]),
-                blend(b, background[2]),
-                255,
-            ]
-        }
-    }
 }
 
 #[cfg(test)]

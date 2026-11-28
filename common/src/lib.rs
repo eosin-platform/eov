@@ -32,6 +32,7 @@ pub mod dataset;
 pub mod error;
 pub mod export;
 pub mod file_id;
+pub mod formats;
 pub mod formatting;
 pub(crate) mod hdf5;
 pub mod heatmap;
