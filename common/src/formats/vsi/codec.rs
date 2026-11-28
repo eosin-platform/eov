@@ -270,7 +270,9 @@ impl TileFormat {
     /// The headers of a JPEG 2000 tile, when its samples fit this layout.
     fn jpeg_2000_info(&self, data: &[u8]) -> std::result::Result<Jp2kInfo, String> {
         let info = jp2k::info(data).map_err(|why| format!("JPEG 2000: {why}"))?;
-        if !self.fits(u64::from(info.width), u64::from(info.height)) {
+        // Its samples take more memory than a decoded tile: it may not be
+        // larger than one.
+        if info.width > self.width || info.height > self.height {
             return Err(format!(
                 "a JPEG 2000 tile of {} × {} pixels",
                 info.width, info.height
@@ -716,15 +718,16 @@ mod tests {
             .collect();
         assert_eq!(pair.decode(&data).unwrap().data, expected);
 
-        // An image smaller than the tile fills its corner; one much larger,
-        // of other components, or cut short is refused.
+        // An image smaller than the tile fills its corner; one that is
+        // larger, has other components, or is cut short is refused.
         let small = encode::jpeg_2000(4, 2, 3, (8, false), &samples[..24]);
         let decoded = colour.decode(&small).unwrap();
         assert_eq!(&decoded.data[..12], &rgb[..12]);
         assert_eq!(&decoded.data[12..24], &[0; 12]);
-        let large = encode::jpeg_2000(64, 64, 1, (8, false), &[7; 64 * 64]);
         let grey = format(Compression::Jpeg2000, 1, SampleType::U8);
-        assert!(grey.decode(&large).unwrap_err().contains("64 × 64"));
+        let large = encode::jpeg_2000(9, 4, 1, (8, false), &[7; 36]);
+        assert!(grey.decode(&large).unwrap_err().contains("9 × 4"));
+        assert!(grey.check(&large).is_err());
         assert!(grey.decode(&data).is_err());
         let data = encode::jpeg_2000(8, 4, 3, (8, false), &samples);
         for len in 0..data.len() - 2 {
