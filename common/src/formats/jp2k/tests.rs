@@ -895,6 +895,19 @@ fn streams_cut_short_decode_in_part_or_not_at_all() {
     assert!(errors.is_sorted_by(|a, b| a + 0.2 >= *b), "{errors:?}");
     assert!(errors[0] < 10.0, "{errors:?}");
     assert_eq!(errors.last(), Some(&0.0));
+    // The same when the length of the tile-part is left open, unless the
+    // codestream says that it ends there.
+    case.options.open_end = true;
+    let open = case.encode();
+    let half = (sod + open.len()) / 2;
+    let image = decode(&open[..half], 1 << 20).unwrap();
+    assert!(!image.complete);
+    assert_eq!(
+        image.components,
+        decode(&data[..half], 1 << 20).unwrap().components
+    );
+    let ended = [&open[..half], &[0xFF, 0xD9]].concat();
+    assert!(decode(&ended, 1 << 20).unwrap_err().contains("missing"));
 }
 
 /// Changes some bytes of `data`.

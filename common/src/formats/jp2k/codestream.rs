@@ -470,7 +470,6 @@ pub(super) struct ComponentParams {
     quantisation_rank: u8,
     /// The up-shift of the region of interest.
     pub roi_shift: u8,
-    roi_rank: u8,
 }
 
 /// Where a marker segment was found.
@@ -599,8 +598,7 @@ impl Params {
         Ok(())
     }
 
-    fn read_rgn(&mut self, fields: &mut Fields, scope: Scope) -> Result<()> {
-        let rank = scope.rank() + 1;
+    fn read_rgn(&mut self, fields: &mut Fields) -> Result<()> {
         let component = self.component(fields)?;
         let [style, shift] = fields.bytes()?;
         fields.finish()?;
@@ -609,10 +607,8 @@ impl Params {
                 "region of interest style {style} (JPEG 2000 Part 2) is not supported"
             ));
         }
-        if rank >= component.roi_rank {
-            component.roi_shift = shift;
-            component.roi_rank = rank;
-        }
+        // The tile's, which come later, replace the main header's.
+        component.roi_shift = shift;
         Ok(())
     }
 
@@ -789,7 +785,7 @@ impl<'a> Codestream<'a> {
                 marker::COC => params.read_coc(fields, Scope::Main)?,
                 marker::QCD => params.read_qcd(fields, Scope::Main)?,
                 marker::QCC => params.read_qcc(fields, Scope::Main)?,
-                marker::RGN => params.read_rgn(fields, Scope::Main)?,
+                marker::RGN => params.read_rgn(fields)?,
                 marker::POC => params.changes = params.read_poc(fields)?,
                 marker::PPM => packed.push((fields.u8()?, fields.rest)),
                 // Informative.
@@ -912,7 +908,7 @@ impl<'a> Codestream<'a> {
                 marker::COC if first => params.read_coc(fields, Scope::Tile)?,
                 marker::QCD if first => params.read_qcd(fields, Scope::Tile)?,
                 marker::QCC if first => params.read_qcc(fields, Scope::Tile)?,
-                marker::RGN if first => params.read_rgn(fields, Scope::Tile)?,
+                marker::RGN if first => params.read_rgn(fields)?,
                 marker::POC => {
                     let volumes = params.read_poc(fields)?;
                     if first {

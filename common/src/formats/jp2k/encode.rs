@@ -1234,7 +1234,7 @@ fn encode_tile(
                         blocks,
                         wide,
                         band.planes,
-                        params.layers,
+                        options.layers,
                         random,
                     ));
                 }
@@ -1248,8 +1248,18 @@ fn encode_tile(
     let mut seen = std::collections::HashSet::new();
     let mut packets = Vec::new();
     let mut number = 0u16;
-    for volume in params.volumes() {
-        in_order(&volume, &grids, params.layers, &mut |id: PacketId| {
+    // What the options say, not what the decoder's parser makes of it.
+    let volumes = match options.changes.is_empty() {
+        true => vec![Volume {
+            order: options.order,
+            resolutions: (0, 33),
+            components: (0, 256),
+            layers: options.layers,
+        }],
+        false => options.changes.clone(),
+    };
+    for volume in volumes {
+        in_order(&volume, &grids, options.layers, &mut |id: PacketId| {
             if !seen.insert((id.component, id.resolution, id.precinct, id.layer)) {
                 return Ok(());
             }
