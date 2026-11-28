@@ -2518,3 +2518,22 @@ fn planes_the_file_does_not_tell_apart_are_numbered() {
         );
     }
 }
+
+#[test]
+fn stacks_eov_cannot_decode_are_left_to_openslide() {
+    // A focal stack in JPEG 2000: OpenSlide is asked first; eov's reader
+    // says what it lacks when OpenSlide refuses.
+    let dir = tempfile::tempdir().unwrap();
+    let mut instances = three_plane_series(false);
+    instances[0].syntax = JPEG2000;
+    let paths = write_all(dir.path(), &instances);
+    for path in &paths {
+        assert_eq!(claim(path), Claim::Fallback, "{}", path.display());
+    }
+    match open(&paths[0]) {
+        Err(Error::Unsupported(message)) => assert!(message.contains("JPEG 2000"), "{message}"),
+        other => panic!("{:?}", other.err()),
+    }
+    let error = WsiFile::open(&paths[0]).unwrap_err();
+    assert!(error.to_string().contains("JPEG 2000"), "{error}");
+}

@@ -470,6 +470,8 @@ struct Preview {
     /// Whether its frames are a stack: frames of one place and optical
     /// path at different Z offsets.
     stack: bool,
+    /// Whether eov can decode its frames, as far as its attributes say.
+    decodable: bool,
     /// The Z offset (nm) all its frames have, if one is known.
     z: Option<i32>,
 }
@@ -529,6 +531,7 @@ impl Preview {
             sop: instance.sop_instance_uid(),
             planes: instance.focal_planes(),
             stack,
+            decodable: frame_format(&instance).is_ok(),
             z: match offsets.first {
                 Some(_) => offsets.single(),
                 None => shared,
@@ -543,14 +546,15 @@ impl Preview {
 }
 
 /// Whether the series of the DICOM file at `path` has several focal planes
-/// (as far as the headers of the files in its folder say).
+/// (as far as the headers of the files in its folder say) and eov can read
+/// its images. What it cannot read is left to OpenSlide, if OpenSlide
+/// can show it.
 pub(crate) fn multifocal(path: &Path) -> bool {
     let Some(first) = Preview::read(path, None) else {
         return false;
     };
-    if first.several_planes() {
-        return true;
-    }
+    let mut several = first.several_planes();
+    let mut decodable = !first.volume || first.decodable;
     // The Z offsets of the images of each level.
     let mut levels: HashMap<(u64, u64), Vec<(String, i32)>> = HashMap::new();
     let mut add = |preview: &Preview| -> bool {
@@ -570,9 +574,7 @@ pub(crate) fn multifocal(path: &Path) -> bool {
         known.push((preview.image.clone(), z));
         false
     };
-    if add(&first) {
-        return true;
-    }
+    several |= add(&first);
     for path in neighbours(path) {
         let Some(preview) = Preview::read(&path, Some(&first.series)) else {
             continue;
@@ -580,11 +582,13 @@ pub(crate) fn multifocal(path: &Path) -> bool {
         if preview.sop == first.sop {
             continue;
         }
-        if preview.several_planes() || add(&preview) {
-            return true;
+        several |= preview.several_planes() | add(&preview);
+        decodable &= !preview.volume || preview.decodable;
+        if !decodable {
+            return false;
         }
     }
-    false
+    several && decodable
 }
 
 /// The series of the DICOM file at `path`: that file first, then the
@@ -684,9 +688,9 @@ fn transfer_syntax_name(uid: &str) -> String {
     format!("{name} (DICOM transfer syntax {uid})")
 }
 
-/// The pixel format of `instance`, or why eov cannot read it.
+/// The pixel format of `instance` (its frames, and that the file has the
+/// pixel data for them), or why eov cannot read it.
 fn pixel_format(instance: &Instance) -> Result<Format> {
-    let data = instance.data();
     let name = instance.name();
     let invalid = |what: String| Error::InvalidFormat(format!("{name}: {what}"));
     let Some(pixel_data) = instance.parsed.pixel_data else {
@@ -695,6 +699,28 @@ fn pixel_format(instance: &Instance) -> Result<Format> {
     if pixel_data.tag != tags::PIXEL_DATA {
         return Err(Error::Unsupported("floating-point DICOM images".into()));
     }
+    let format = frame_format(instance)?;
+    match (format.codec, pixel_data.length) {
+        (Codec::Jpeg(_), Some(_)) => {
+            return Err(invalid("the compressed frames are not encapsulated".into()));
+        }
+        (Codec::Raw { .. }, None) => {
+            return Err(invalid("the uncompressed frames are encapsulated".into()));
+        }
+        (Codec::Raw { .. }, Some(length)) if length < format.frame_bytes => {
+            return Err(invalid("the pixel data holds no whole frame".into()));
+        }
+        _ => {}
+    }
+    Ok(format)
+}
+
+/// The format of the frames of `instance`, as its attributes give it, or why
+/// eov cannot read it.
+fn frame_format(instance: &Instance) -> Result<Format> {
+    let data = instance.data();
+    let name = instance.name();
+    let invalid = |what: String| Error::InvalidFormat(format!("{name}: {what}"));
     let samples = data.uint(tags::SAMPLES_PER_PIXEL).unwrap_or(0);
     let bits = (
         data.uint(tags::BITS_ALLOCATED).unwrap_or(0),
@@ -740,25 +766,17 @@ fn pixel_format(instance: &Instance) -> Result<Format> {
     let planar = data.uint(tags::PLANAR_CONFIGURATION).unwrap_or(0) == 1 && samples == 3;
     let syntax = instance.parsed.transfer_syntax.as_str();
     let codec = match syntax {
-        JPEG_BASELINE | JPEG_EXTENDED => {
-            if pixel_data.length.is_some() {
-                return Err(invalid("the compressed frames are not encapsulated".into()));
+        JPEG_BASELINE | JPEG_EXTENDED => match (samples, photometric.as_str()) {
+            (3, "YBR_FULL_422" | "YBR_FULL") => Codec::Jpeg(JpegColour::YCbCr),
+            (3, "RGB") => Codec::Jpeg(JpegColour::Rgb),
+            (1, "MONOCHROME2") => Codec::Jpeg(JpegColour::Auto),
+            (_, photometric) => {
+                return Err(Error::Unsupported(format!(
+                    "JPEG DICOM images with the photometric interpretation {photometric:?}"
+                )));
             }
-            match (samples, photometric.as_str()) {
-                (3, "YBR_FULL_422" | "YBR_FULL") => Codec::Jpeg(JpegColour::YCbCr),
-                (3, "RGB") => Codec::Jpeg(JpegColour::Rgb),
-                (1, "MONOCHROME2") => Codec::Jpeg(JpegColour::Auto),
-                (_, photometric) => {
-                    return Err(Error::Unsupported(format!(
-                        "JPEG DICOM images with the photometric interpretation {photometric:?}"
-                    )));
-                }
-            }
-        }
+        },
         IMPLICIT_VR_LITTLE_ENDIAN | EXPLICIT_VR_LITTLE_ENDIAN => {
-            if pixel_data.length.is_none() {
-                return Err(invalid("the uncompressed frames are encapsulated".into()));
-            }
             match (samples, photometric.as_str()) {
                 (3, "RGB") => Codec::Raw { planar },
                 (1, "MONOCHROME2") => Codec::Raw { planar: false },
@@ -779,9 +797,6 @@ fn pixel_format(instance: &Instance) -> Result<Format> {
         return Err(invalid(format!("{frames} frames")));
     }
     let frame_bytes = u64::from(tile.0) * u64::from(tile.1) * samples;
-    if pixel_data.length.is_some_and(|length| length < frame_bytes) {
-        return Err(invalid("the pixel data holds no whole frame".into()));
-    }
     Ok(Format {
         tile,
         samples: samples as u16,
