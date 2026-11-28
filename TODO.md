@@ -88,13 +88,6 @@ lists every finding and §14 feature; regenerate it after a change with
     diagnosis. Decide whether the English should say "not for diagnosis".
 - **Found while testing the localisation, not caused by it (not fixed; the
   build from before the localisation behaves the same):**
-  - The tab context menu stops opening. After a plugin's sidebar was closed
-    with its own toolbar button, or Slide Information, the Messages panel,
-    Save a Copy, Dataset export or the Plugins panel was closed with
-    Escape, right-clicking the tab shows nothing, and the next left click
-    on the tab closes the slide, as if an invisible menu's Close item took
-    the click. Opening and closing the slide's own context menu makes the
-    tab menu work once more. The cause was not found.
   - The "Region of interest" hover tooltip stays on screen when the pointer
     leaves the viewport straight from an ROI; after Ctrl+W it is still
     drawn over the home screen.
