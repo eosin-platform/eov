@@ -9,7 +9,9 @@
 //! - 2002: its frames; the first frame's property set (2018) gives the
 //!   image rectangle (2053: x, y, width, height);
 //! - 2005: its properties: pixel size (2019, two doubles, unit in 2020),
-//!   acquisition time (2015, seconds since 1970), name (2030), kind (2074:
+//!   position on the stage (2018, two doubles in the same unit, the top
+//!   left corner; x grows to the right and y down), acquisition time (2015,
+//!   seconds since 1970), name (2030), kind (2074:
 //!   0 or 64 an image, 1 the overview, 256 the label, others masks and
 //!   focus maps), the devices used (2043, with the objective's
 //!   magnification, numerical aperture and name in 120060, 120061 and
@@ -81,6 +83,8 @@ pub(super) struct Stack {
     pub size: Option<(u64, u64)>,
     /// Micrometres per pixel, across and down.
     pub pixel_size_um: Option<(f64, f64)>,
+    /// Where the image's top left corner lies on the stage, in micrometres.
+    pub position_um: Option<(f64, f64)>,
     /// Acquisition time, seconds since 1970.
     pub acquired: Option<i64>,
     pub objective: Option<Objective>,
@@ -175,17 +179,22 @@ fn stack(image: &Field) -> Stack {
         stack.kind = properties.child(2074).and_then(Field::int);
         stack.acquired = properties.child(2015).and_then(Field::int);
         stack.channel_name = properties.child(2419).and_then(Field::text);
-        stack.pixel_size_um = properties.child(2019).and_then(|scale| {
-            let unit = properties.child(2020).and_then(Field::text);
-            let factor = match unit {
-                Some(unit) => micrometres_per_unit(&unit)?,
-                None => 1.0,
-            };
-            match scale.doubles()[..] {
-                [x, y] => Some((x * factor, y * factor)),
+        // The scale and the position are in the same unit, micrometres if
+        // none is given; another unit that cannot be converted leaves them
+        // unknown.
+        let factor = match properties.child(2020).and_then(Field::text) {
+            Some(unit) => micrometres_per_unit(&unit),
+            None => Some(1.0),
+        };
+        let pair = |tag: i32| -> Option<(f64, f64)> {
+            let factor = factor?;
+            match properties.child(tag)?.doubles()[..] {
+                [x, y] if x.is_finite() && y.is_finite() => Some((x * factor, y * factor)),
                 _ => None,
             }
-        });
+        };
+        stack.pixel_size_um = pair(2019).filter(|&(x, y)| x > 0.0 && y > 0.0);
+        stack.position_um = pair(2018);
         stack.objective = properties.child(2043).and_then(objective);
     }
     let mut dimensions: Vec<&Field> = tags::all(image.children(), 2007).collect();

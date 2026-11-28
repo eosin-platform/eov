@@ -5,47 +5,47 @@
 //! whose metadata lives in a tag tree ([`tags`], interpreted by
 //! [`metadata`]): the images of the slide (the scanned areas, the label,
 //! the overview of the slide, masks and focus maps), their dimensions,
-//! pixel size, objective, acquisition time and channels. Each `.ets` file
-//! holds one image's tiles for every pyramid level and plane ([`ets`]).
+//! pixel size, position on the stage, objective, acquisition time and
+//! channels. Each `.ets` file holds one image's tiles for every pyramid
+//! level and plane ([`ets`]).
 //!
-//! eov shows the first scanned image of the file (a `.vsi` file can hold
-//! several scanned areas; the others are listed under `vsi.other-images`),
-//! with its pyramid, focal planes (opening at the plane of the focus
-//! position), time points and channels, and offers the label and the
-//! overview as the `label` and `macro` associated images. Brightfield
-//! images are 8-bit RGB; fluorescence images (one sample per pixel, 8 to
-//! 32 bits or floating point) are drawn through eov's channel display with
-//! the channels' names, colours and emission wavelengths.
+//! eov shows the largest scanned image, and with it every other scanned
+//! image that has the same pixels (format, pixel size, focal planes,
+//! channels), each at its place on one canvas ([`canvas`]); areas between
+//! them hold no data. Images that do not fit are listed, with the reason,
+//! in the `vsi.other-images` property. The label and the overview of the
+//! slide are the `label` and `macro` associated images. Brightfield images
+//! are 8-bit RGB; fluorescence images (one sample per pixel, 8 to 32 bits
+//! or floating point) are drawn through eov's channel display with the
+//! channels' names, colours and emission wavelengths. Focal planes open at
+//! the focus position.
 //!
 //! Tiles may be uncompressed, JPEG, PNG or BMP ([`codec`]). JPEG 2000 and
 //! lossless JPEG tiles have no decoder in eov: such slides fail to open
 //! with [`Error::Unsupported`], as do images split over several `.ets`
 //! files and dimensions the `.vsi` file does not describe.
 
+mod canvas;
 mod codec;
 mod ets;
 mod metadata;
+mod scanned;
 mod tags;
 #[cfg(test)]
 mod tests;
 
 use super::Claim;
-use super::raster::{
-    self, LevelRect, Plane, RasterKind, RasterLevel, RasterReader, RasterSlide, TileCache,
-    blit_channel, blit_rgb, grid_tiles,
-};
-use crate::channels::{ChannelInfo, ChannelStats, SampleType};
-use crate::imaging::RgbaImageData;
-use crate::ome_tiff::codec::DecodedChunk;
+use super::raster::{self, MAX_SIDE, RasterKind, RasterLevel, RasterSlide};
 use crate::ome_tiff::tiff::PositionalFile;
-use crate::wsi::AssociatedImage;
 use crate::wsi::source::Opened;
+use crate::wsi::{AssociatedImage, SlideBounds};
 use crate::{Error, Result};
+use canvas::{Area, Associated, VsiReader};
 use codec::Compression;
 use ets::Ets;
-use metadata::{Document, Meaning, Stack};
-use parking_lot::Mutex;
-use std::collections::{BTreeMap, HashMap};
+use metadata::{Document, Stack};
+use scanned::{Image, Pixels};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::debug;
@@ -60,8 +60,15 @@ const ASSOCIATED_SIDE: u64 = 4096;
 /// Most pixels of an associated image.
 const MAX_ASSOCIATED_PIXELS: u64 = 1 << 25;
 
-/// Undecodable tiles remembered, so they fail fast.
-const MAX_BAD_TILES: usize = 4096;
+/// Most scanned images of a slide eov looks at.
+const MAX_IMAGES: usize = 256;
+
+/// Pixel sizes within this relative difference are the same scale.
+const SAME_SCALE: f64 = 0.005;
+
+/// Longest side of an image whose pyramid ends before the canvas' does:
+/// its coarser levels are averaged from its last one.
+const SHORT_PYRAMID_SIDE: u64 = 2048;
 
 /// Whether `path` is a file of this reader: a little-endian TIFF whose
 /// metadata starts with a VSI volume.
@@ -76,20 +83,24 @@ pub(crate) fn claim(path: &Path) -> Claim {
 /// Opens `path`.
 pub(crate) fn open(path: &Path) -> Result<Opened> {
     let layout = Layout::read(path)?;
-    let slide = describe(path, &layout)?;
-    raster::open(path, slide)
+    let scene = Scene::new(&file_name(path), &layout)?;
+    raster::open(path, describe(&layout, scene))
 }
 
 /// The files `path` consists of: the `.vsi` file and the `.ets` files of
-/// the image shown and of the associated images.
+/// the images shown and of the associated images.
 pub(crate) fn member_files(path: &Path) -> std::io::Result<Vec<PathBuf>> {
     let to_io = |error: Error| match error {
         Error::Io(error) => error,
         other => std::io::Error::new(std::io::ErrorKind::InvalidData, other.to_string()),
     };
     let layout = Layout::read(path).map_err(to_io)?;
-    let mut files = vec![path.to_path_buf(), layout.main_file.clone()];
-    for (_, file) in layout.associated_files() {
+    let scene = Scene::new(&file_name(path), &layout).map_err(to_io)?;
+    let mut files = vec![path.to_path_buf()];
+    let pixels = scene.areas.iter().map(|area| area.ets.path.clone());
+    let associated = associated_images(&layout);
+    let associated = associated.iter().map(|image| image.ets.path.clone());
+    for file in pixels.chain(associated) {
         if !files.contains(&file) {
             files.push(file);
         }
@@ -104,16 +115,11 @@ fn file_name(path: &Path) -> String {
         .into_owned()
 }
 
-/// What the `.vsi` file says and where the pixels of its images are.
+/// What the `.vsi` file says, and the folder with the `.ets` files.
 struct Layout {
     document: Document,
     /// The folder with the `stack<N>` folders.
     folder: PathBuf,
-    /// The image shown (an index into `document.stacks`) and its file.
-    main: usize,
-    main_file: PathBuf,
-    /// The other scanned images (not shown).
-    others: Vec<usize>,
 }
 
 impl Layout {
@@ -136,72 +142,304 @@ impl Layout {
                 "{name}: the file lists no images"
             )));
         }
-        // The scanned images that have pixels, in file order.
-        let mut images = Vec::new();
-        for (index, stack) in document.stacks.iter().enumerate() {
-            if stack.is_associated() || stack.is_auxiliary() {
-                continue;
-            }
-            let files = stack_files(&folder, stack.id);
-            match files.len() {
-                0 => continue,
-                1 => images.push((index, files[0].clone())),
-                n => {
-                    return Err(Error::Unsupported(format!(
-                        "{name}: the image {} is split over {n} .ets files",
-                        stack.label()
-                    )));
-                }
-            }
-        }
-        let Some((main, main_file)) = images.first().cloned() else {
-            let listed: Vec<String> = document
-                .stacks
-                .iter()
-                .filter(|stack| !stack.is_associated() && !stack.is_auxiliary())
-                .map(Stack::label)
-                .collect();
-            return Err(if listed.is_empty() {
-                Error::InvalidFormat(format!("{name}: the file lists no scanned image"))
-            } else {
-                Error::FileNotFound(format!(
-                    "{name}: the .ets file of {} is missing from the folder {}",
-                    listed.join(", "),
-                    folder.file_name().unwrap_or_default().to_string_lossy()
-                ))
-            });
-        };
-        Ok(Self {
-            document,
-            folder,
-            main,
-            main_file,
-            others: images.iter().skip(1).map(|(index, _)| *index).collect(),
-        })
+        Ok(Self { document, folder })
     }
 
-    fn stack(&self) -> &Stack {
-        &self.document.stacks[self.main]
+    /// The scanned images that have pixel files, in file order: the index
+    /// of the stack and its files.
+    fn scanned(&self) -> Vec<(usize, Vec<PathBuf>)> {
+        self.document
+            .stacks
+            .iter()
+            .enumerate()
+            .filter(|(_, stack)| !stack.is_associated() && !stack.is_auxiliary())
+            .map(|(index, stack)| (index, stack_files(&self.folder, stack.id)))
+            .filter(|(_, files)| !files.is_empty())
+            .take(MAX_IMAGES)
+            .collect()
     }
 
-    /// The label and overview images that have a file: (name, file).
-    fn associated_files(&self) -> Vec<(&'static str, PathBuf)> {
+    /// The label and overview images that have a file: name, file and stack.
+    fn associated_files(&self) -> Vec<(&'static str, PathBuf, &Stack)> {
         let mut found = Vec::new();
         for (name, kind) in [
             ("label", metadata::stack_kind::LABEL),
             ("macro", metadata::stack_kind::OVERVIEW),
         ] {
-            let file = self
+            let image = self
                 .document
                 .stacks
                 .iter()
                 .filter(|stack| stack.kind == Some(kind))
-                .find_map(|stack| stack_files(&self.folder, stack.id).into_iter().next());
-            if let Some(file) = file {
-                found.push((name, file));
-            }
+                .find_map(|stack| {
+                    let file = stack_files(&self.folder, stack.id).into_iter().next()?;
+                    Some((name, file, stack))
+                });
+            found.extend(image);
         }
         found
+    }
+
+    /// Why the file has no image to show.
+    fn no_image(&self, name: &str) -> Error {
+        let listed: Vec<String> = self
+            .document
+            .stacks
+            .iter()
+            .filter(|stack| !stack.is_associated() && !stack.is_auxiliary())
+            .map(Stack::label)
+            .collect();
+        if listed.is_empty() {
+            Error::InvalidFormat(format!("{name}: the file lists no scanned image"))
+        } else {
+            Error::FileNotFound(format!(
+                "{name}: the .ets file of {} is missing from the folder {}",
+                listed.join(", "),
+                self.folder
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+            ))
+        }
+    }
+}
+
+/// The images shown, each at its place on one canvas.
+struct Scene {
+    areas: Vec<Area>,
+    /// The index of the main image's stack.
+    main: usize,
+    /// Every shown image's stack, in file order.
+    shown: Vec<usize>,
+    pixels: Pixels,
+    focal_planes: u32,
+    initial_focal_plane: u32,
+    focus: scanned::Focus,
+    time_points: u32,
+    /// Levels of the canvas.
+    levels: Vec<(u64, u64)>,
+    /// The images that are not shown, with the reason.
+    others: Vec<(usize, String)>,
+}
+
+/// An image's rectangle on the canvas, in level-0 pixels.
+#[derive(Clone, Copy)]
+struct Placed {
+    x: i64,
+    y: i64,
+    width: u64,
+    height: u64,
+}
+
+impl Placed {
+    fn overlaps(&self, other: &Self) -> bool {
+        self.x < other.x + other.width as i64
+            && other.x < self.x + self.width as i64
+            && self.y < other.y + other.height as i64
+            && other.y < self.y + self.height as i64
+    }
+}
+
+impl Scene {
+    fn new(name: &str, layout: &Layout) -> Result<Self> {
+        let scanned = layout.scanned();
+        // The largest image, the first of equals.
+        let Some((position, (main_index, main_files))) =
+            scanned
+                .iter()
+                .enumerate()
+                .max_by_key(|(position, (index, _))| {
+                    let (w, h) = layout.document.stacks[*index].size.unwrap_or((0, 0));
+                    (w.saturating_mul(h), std::cmp::Reverse(*position))
+                })
+        else {
+            return Err(layout.no_image(name));
+        };
+        let open = |index: usize, files: &[PathBuf]| -> Result<Image> {
+            let stack = &layout.document.stacks[index];
+            match files {
+                [file] => Image::open(name, index, stack, file),
+                files => Err(Error::Unsupported(format!(
+                    "{name}: the image {} is split over {} .ets files",
+                    stack.label(),
+                    files.len()
+                ))),
+            }
+        };
+        let main = open(*main_index, main_files)?;
+        let mut others: Vec<(usize, String)> = Vec::new();
+        let mut joined: Vec<(Image, Placed)> = Vec::new();
+        let place = |index: usize, ets: &Ets, origin: Option<(f64, f64)>| -> Option<Placed> {
+            // Without the main image's position there is nothing to place
+            // the others against; only the main image is shown.
+            let stack = &layout.document.stacks[index];
+            let (px, py) = layout.document.stacks[*main_index].pixel_size_um?;
+            let (ox, oy) = stack.position_um?;
+            let (x0, y0) = origin?;
+            let x = ((ox - x0) / px).round();
+            let y = ((oy - y0) / py).round();
+            let (width, height) = ets.levels[0];
+            (x.abs() <= MAX_SIDE as f64 && y.abs() <= MAX_SIDE as f64).then_some(Placed {
+                x: x as i64,
+                y: y as i64,
+                width,
+                height,
+            })
+        };
+        let main_stack = &layout.document.stacks[*main_index];
+        let main_placed = Placed {
+            x: 0,
+            y: 0,
+            width: main.ets.levels[0].0,
+            height: main.ets.levels[0].1,
+        };
+        for (candidate_position, (index, files)) in scanned.iter().enumerate() {
+            if candidate_position == position {
+                continue;
+            }
+            let candidate = match open(*index, files) {
+                Ok(candidate) => candidate,
+                Err(error) => {
+                    others.push((*index, format!("not readable: {error}")));
+                    continue;
+                }
+            };
+            if let Some(why) = main.mismatch(&candidate) {
+                others.push((*index, why.to_string()));
+                continue;
+            }
+            let stack = &layout.document.stacks[*index];
+            let same_scale = match (main_stack.pixel_size_um, stack.pixel_size_um) {
+                (Some((ax, ay)), Some((bx, by))) => {
+                    (ax - bx).abs() <= ax.abs() * SAME_SCALE
+                        && (ay - by).abs() <= ay.abs() * SAME_SCALE
+                }
+                _ => false,
+            };
+            if !same_scale {
+                others.push((*index, "another magnification".to_string()));
+                continue;
+            }
+            let placed = place(*index, &candidate.ets, main_stack.position_um);
+            let Some(placed) = placed else {
+                others.push((*index, "its position is unknown".to_string()));
+                continue;
+            };
+            if placed.overlaps(&main_placed) || joined.iter().any(|(_, p)| p.overlaps(&placed)) {
+                others.push((*index, "it overlaps another image".to_string()));
+                continue;
+            }
+            joined.push((candidate, placed));
+        }
+
+        // Images whose pyramid ends early are averaged from their last
+        // level: only small ones.
+        let most_levels = |joined: &[(Image, Placed)]| {
+            joined
+                .iter()
+                .map(|(image, _)| image.ets.levels.len())
+                .chain([main.ets.levels.len()])
+                .max()
+                .unwrap_or(1)
+        };
+        let deep = most_levels(&joined);
+        let shallow = |image: &Image| {
+            let (w, h) = image.ets.levels[image.ets.levels.len() - 1];
+            image.ets.levels.len() < deep && w.max(h) > SHORT_PYRAMID_SIDE
+        };
+        let mut shallow_out = Vec::new();
+        joined.retain(|(image, _)| {
+            if shallow(image) {
+                shallow_out.push((image.stack, "its pyramid is too short".to_string()));
+                false
+            } else {
+                true
+            }
+        });
+        if shallow(&main) {
+            joined.retain(|(image, _)| {
+                let keep = image.ets.levels.len() <= main.ets.levels.len();
+                if !keep {
+                    shallow_out.push((image.stack, "its pyramid is too long".to_string()));
+                }
+                keep
+            });
+        }
+        others.extend(shallow_out);
+
+        // Everything on one canvas, starting at (0, 0); too far apart, the
+        // images are not shown together.
+        let bounds = joined.iter().map(|(_, p)| p).chain([&main_placed]);
+        let left = bounds.clone().map(|p| p.x).min().unwrap_or(0);
+        let top = bounds.clone().map(|p| p.y).min().unwrap_or(0);
+        let right = bounds
+            .clone()
+            .map(|p| p.x + p.width as i64)
+            .max()
+            .unwrap_or(0);
+        let bottom = bounds.map(|p| p.y + p.height as i64).max().unwrap_or(0);
+        if !joined.is_empty()
+            && ((right - left) as u64 > MAX_SIDE || (bottom - top) as u64 > MAX_SIDE)
+        {
+            for (image, _) in joined.drain(..) {
+                others.push((
+                    image.stack,
+                    "it lies too far from the main image".to_string(),
+                ));
+            }
+        }
+        let (left, top, right, bottom) = if joined.is_empty() {
+            (0, 0, main_placed.width as i64, main_placed.height as i64)
+        } else {
+            (left, top, right, bottom)
+        };
+
+        let levels_deep = most_levels(&joined);
+        let (width, height) = ((right - left) as u64, (bottom - top) as u64);
+        let levels: Vec<(u64, u64)> = (0..levels_deep)
+            .map(|level| {
+                let factor = 1u64 << level;
+                (width.div_ceil(factor), height.div_ceil(factor))
+            })
+            .collect();
+
+        let Image {
+            stack: main_stack_index,
+            ets,
+            slots,
+            pixels,
+            focus,
+            time_points,
+        } = main;
+        let mut areas = vec![Area {
+            ets,
+            slots,
+            x: (main_placed.x - left) as u64,
+            y: (main_placed.y - top) as u64,
+        }];
+        let mut shown = vec![main_stack_index];
+        for (image, placed) in joined {
+            shown.push(image.stack);
+            areas.push(Area {
+                ets: image.ets,
+                slots: image.slots,
+                x: (placed.x - left) as u64,
+                y: (placed.y - top) as u64,
+            });
+        }
+        shown.sort_unstable();
+        Ok(Self {
+            areas,
+            main: main_stack_index,
+            shown,
+            pixels,
+            focal_planes: focus.planes,
+            initial_focal_plane: focus.initial_plane(),
+            focus,
+            time_points,
+            levels,
+            others,
+        })
     }
 }
 
@@ -257,168 +495,18 @@ fn stack_files(folder: &Path, id: i32) -> Vec<PathBuf> {
     files
 }
 
-/// What each dimension after width and height is to eov.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Slot {
-    Z,
-    Channel,
-    Time,
-    /// A dimension of one plane.
-    Single,
-}
-
-/// Where a reader's channels come from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ChannelSource {
-    /// Each channel is a plane of the channel dimension.
-    Planes,
-    /// Each channel is a sample of the pixels.
-    Samples,
-}
-
-/// `dims` without its trailing dimensions of one plane.
-fn trim_single(dims: &[u32]) -> &[u32] {
-    let len = dims
-        .iter()
-        .rposition(|&size| size != 1)
-        .map_or(0, |i| i + 1);
-    &dims[..len]
-}
-
 /// Describes the slide for [`raster::open`].
-fn describe(path: &Path, layout: &Layout) -> Result<RasterSlide> {
-    let name = file_name(path);
-    let stack = layout.stack();
-    let ets = Ets::open(
-        &layout.main_file,
-        &ets::Hints {
-            size: stack.size,
-            extra: stack.dims.clone(),
-        },
-    )?;
-    let format = ets.format;
-    if let Some(why) = format.unsupported() {
-        return Err(Error::Unsupported(format!(
-            "{name}: {why} in {}",
-            ets.name()
-        )));
-    }
-    check_tiles(&name, &ets)?;
-
-    // The dimensions after width and height, as the .vsi file describes
-    // them (when it describes the ones the .ets file has).
-    let described = trim_single(&stack.dims) == trim_single(&ets.extra);
-    let mut slots = Vec::with_capacity(ets.extra.len());
-    let mut z = None;
-    let mut channels_meta = None;
-    let mut time_points = 1u32;
-    for (position, &size) in ets.extra.iter().enumerate() {
-        let meaning = described
-            .then(|| stack.meanings.get(position))
-            .flatten()
-            .unwrap_or(&Meaning::Unknown);
-        let slot = match meaning {
-            Meaning::Z { start_um, step_um } if z.is_none() => {
-                z = Some((size, *start_um, *step_um));
-                Slot::Z
-            }
-            Meaning::Channel(meta) if channels_meta.is_none() => {
-                channels_meta = Some((size, meta.clone()));
-                Slot::Channel
-            }
-            Meaning::Time if time_points == 1 => {
-                time_points = size;
-                Slot::Time
-            }
-            _ if size == 1 => Slot::Single,
-            _ => {
-                return Err(Error::Unsupported(format!(
-                    "{name}: the image {} has a dimension of {size} planes that the .vsi file \
-                     does not describe",
-                    stack.label()
-                )));
-            }
-        };
-        slots.push(slot);
-    }
-    let channel_planes = channels_meta.as_ref().map_or(1, |(size, _)| *size);
-
-    let components = format.components;
-    let (kind, source) =
-        if format.sample_type == SampleType::U8 && components == 3 && channel_planes == 1 {
-            (RasterKind::Rgb, None)
-        } else if components == 1 {
-            let meta = channels_meta.map(|(_, meta)| meta).unwrap_or_default();
-            let channels = (0..channel_planes as usize)
-                .map(|index| {
-                    let meta = meta.get(index).cloned().unwrap_or_default();
-                    let fallback = if channel_planes == 1 {
-                        stack.channel_name.clone()
-                    } else {
-                        None
-                    };
-                    channel_info(
-                        meta.name
-                            .or(fallback)
-                            .unwrap_or_else(|| format!("Channel {}", index + 1)),
-                        meta.color,
-                        meta.emission_nm,
-                    )
-                })
-                .collect();
-            (
-                RasterKind::Channels {
-                    channels,
-                    sample_type: format.sample_type,
-                    significant_bits: None,
-                },
-                Some(ChannelSource::Planes),
-            )
-        } else if components == 3 && channel_planes == 1 {
-            let channels = [
-                ("Red", [255, 0, 0]),
-                ("Green", [0, 255, 0]),
-                ("Blue", [0, 0, 255]),
-            ]
-            .into_iter()
-            .map(|(name, color)| channel_info(name.to_string(), Some(color), None))
-            .collect();
-            (
-                RasterKind::Channels {
-                    channels,
-                    sample_type: format.sample_type,
-                    significant_bits: None,
-                },
-                Some(ChannelSource::Samples),
-            )
-        } else {
-            return Err(Error::Unsupported(format!(
-                "{name}: images of {components} {} samples per pixel{}",
-                format.sample_type.name(),
-                if channel_planes > 1 {
-                    format!(" in {channel_planes} channels")
-                } else {
-                    String::new()
-                }
-            )));
-        };
-
-    let base = ets.levels[0];
-    let levels = ets
+fn describe(layout: &Layout, scene: Scene) -> RasterSlide {
+    let stack = &layout.document.stacks[scene.main];
+    let main = &scene.areas[0].ets;
+    let format = main.format;
+    let base = scene.levels[0];
+    let levels = scene
         .levels
         .iter()
         .map(|&(w, h)| RasterLevel::sized(w, h, base).with_tiles(format.width, format.height))
         .collect();
-    let focal_planes = z.map_or(1, |(size, _, _)| size);
-    let initial_focal_plane = match z {
-        Some((size, Some(start), Some(step))) if step.abs() > 1e-12 => {
-            ((-start / step).round().clamp(0.0, f64::from(size - 1))) as u32
-        }
-        Some((size, _, _)) => (size - 1) / 2,
-        None => 0,
-    };
 
-    let associated = associated_images(layout);
     let mut properties = BTreeMap::new();
     let mut set = |key: &str, value: String| {
         if !value.is_empty() {
@@ -429,13 +517,13 @@ fn describe(path: &Path, layout: &Layout) -> Result<RasterSlide> {
         set("image.name", image.clone());
     }
     set("image.stack", format!("stack{}", stack.id));
-    set("image.file", ets.name());
+    set("image.file", main.name());
     set("compression", format.compression.name());
     if matches!(format.compression, Compression::Jpeg) {
-        set("quality", ets.quality.to_string());
+        set("quality", main.quality.to_string());
     }
     set("pixel-type", format.sample_type.name().to_string());
-    set("samples-per-pixel", components.to_string());
+    set("samples-per-pixel", format.components.to_string());
     if let Some(objective) = &stack.objective {
         if let Some(objective_name) = &objective.name {
             set("objective.name", objective_name.clone());
@@ -447,12 +535,12 @@ fn describe(path: &Path, layout: &Layout) -> Result<RasterSlide> {
             set("objective.numerical-aperture", na.to_string());
         }
     }
-    if let Some((size, start, step)) = z {
-        set("z.planes", size.to_string());
-        if let Some(start) = start {
+    if scene.focal_planes > 1 {
+        set("z.planes", scene.focal_planes.to_string());
+        if let Some(start) = scene.focus.start_um {
             set("z.start-um", start.to_string());
         }
-        if let Some(step) = step {
+        if let Some(step) = scene.focus.step_um {
             set("z.step-um", step.to_string());
         }
     }
@@ -465,50 +553,59 @@ fn describe(path: &Path, layout: &Layout) -> Result<RasterSlide> {
     if let Some(created) = layout.document.created.and_then(metadata::format_time) {
         set("document.created", created);
     }
-    if !layout.others.is_empty() {
-        let others: Vec<String> = layout
+    let label = |index: &usize| layout.document.stacks[*index].label();
+    if scene.shown.len() > 1 {
+        let shown: Vec<String> = scene.shown.iter().map(label).collect();
+        set("images", shown.join("; "));
+    }
+    if !scene.others.is_empty() {
+        let others: Vec<String> = scene
             .others
             .iter()
-            .map(|&index| layout.document.stacks[index].label())
+            .map(|(index, why)| format!("{}: {why}", label(index)))
             .collect();
         set("other-images", others.join("; "));
     }
 
-    let background = match ets.background[..] {
-        [r, g, b, ..] if matches!(kind, RasterKind::Rgb) => [r, g, b],
-        [grey] if format.sample_type == SampleType::U8 => [grey; 3],
-        _ => match kind {
-            RasterKind::Rgb => [255; 3],
-            RasterKind::Channels { .. } => [0; 3],
+    let background = match main.background[..] {
+        [r, g, b, ..] if matches!(scene.pixels, Pixels::Rgb) => [r, g, b],
+        [grey] if format.sample_type == crate::channels::SampleType::U8 => [grey; 3],
+        _ => match scene.pixels {
+            Pixels::Rgb => [255; 3],
+            Pixels::Channels { .. } => [0; 3],
         },
     };
-    let reader = VsiReader {
-        ets,
-        slots,
-        source,
-        cache: TileCache::new(),
-        bad: Mutex::new(HashMap::new()),
-        associated: associated
+    let regions = if scene.areas.len() > 1 {
+        scene
+            .areas
             .iter()
-            .map(|image| (image.name, Arc::clone(&image.ets), image.level))
-            .collect(),
+            .map(|area| {
+                let (width, height) = area.ets.levels[0];
+                SlideBounds {
+                    x: area.x as i64,
+                    y: area.y as i64,
+                    width,
+                    height,
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
     };
-    let mut slide = RasterSlide::new(Box::new(reader), levels, kind, VENDOR);
-    slide.focal_planes = focal_planes;
-    slide.initial_focal_plane = initial_focal_plane;
-    slide.time_points = time_points;
-    if let Some((x, y)) = stack.pixel_size_um {
-        slide.mpp_x = Some(x);
-        slide.mpp_y = Some(y);
-    }
-    slide.objective_power = stack.objective.as_ref().and_then(|o| o.magnification);
-    slide.scan_date = stack
-        .acquired
-        .or(layout.document.created)
-        .and_then(metadata::format_time);
-    slide.background = background;
-    slide.properties = properties;
-    slide.associated_images = associated
+    let (kind, source) = match scene.pixels {
+        Pixels::Rgb => (RasterKind::Rgb, None),
+        Pixels::Channels { channels, source } => (
+            RasterKind::Channels {
+                channels,
+                sample_type: format.sample_type,
+                significant_bits: None,
+            },
+            Some(source),
+        ),
+    };
+
+    let associated = associated_images(layout);
+    let associated_images = associated
         .iter()
         .map(|image| {
             let (width, height) = image.ets.levels[image.level];
@@ -520,63 +617,36 @@ fn describe(path: &Path, layout: &Layout) -> Result<RasterSlide> {
             }
         })
         .collect();
-    Ok(slide)
-}
-
-fn channel_info(name: String, color: Option<[u8; 3]>, emission_nm: Option<f64>) -> ChannelInfo {
-    ChannelInfo {
-        index: 0,
-        name,
-        color,
-        fluor: None,
-        emission_nm: emission_nm.filter(|nm| (100.0..=2000.0).contains(nm)),
-        excitation_nm: None,
-        stats: ChannelStats::default(),
+    let reader = VsiReader::new(scene.areas, format.sample_type, source, associated);
+    let mut slide = RasterSlide::new(Box::new(reader), levels, kind, VENDOR);
+    slide.focal_planes = scene.focal_planes;
+    slide.initial_focal_plane = scene.initial_focal_plane;
+    slide.time_points = scene.time_points;
+    if let Some((x, y)) = stack.pixel_size_um {
+        slide.mpp_x = Some(x);
+        slide.mpp_y = Some(y);
     }
-}
-
-/// Checks that a tile of the coarsest level holds what the file says, so
-/// a file whose tiles eov cannot decode fails to open rather than tile by
-/// tile.
-fn check_tiles(name: &str, ets: &Ets) -> Result<()> {
-    let level = ets.levels.len() as u32 - 1;
-    let Some(index) = ets.any_tile(level) else {
-        return Ok(());
-    };
-    let data = ets.read_tile(index).map_err(|error| {
-        Error::InvalidFormat(format!(
-            "{name}: a tile of {} is unreadable: {error}",
-            ets.name()
-        ))
-    })?;
-    if let Err(why) = ets.format.check(&data) {
-        return Err(match Compression::sniff(&data) {
-            Some(found @ (Compression::Jpeg2000 | Compression::LosslessJpeg)) => {
-                Error::Unsupported(format!(
-                    "{name}: {} tiles in {} (eov has no {} decoder)",
-                    found.name(),
-                    ets.name(),
-                    found.name()
-                ))
-            }
-            _ => Error::InvalidFormat(format!("{name}: {}: {why}", ets.name())),
-        });
-    }
-    Ok(())
-}
-
-/// An associated image: a level of the label's or the overview's pyramid.
-struct Associated {
-    name: &'static str,
-    ets: Arc<Ets>,
-    level: usize,
+    slide.objective_power = stack.objective.as_ref().and_then(|o| o.magnification);
+    slide.scan_date = stack
+        .acquired
+        .or(layout.document.created)
+        .and_then(metadata::format_time);
+    slide.background = background;
+    slide.regions = regions;
+    slide.properties = properties;
+    slide.associated_images = associated_images;
+    slide
 }
 
 /// The label and the overview, when eov can decode them.
 fn associated_images(layout: &Layout) -> Vec<Associated> {
     let mut images = Vec::new();
-    for (name, file) in layout.associated_files() {
-        let ets = match Ets::open(&file, &ets::Hints::default()) {
+    for (name, file, stack) in layout.associated_files() {
+        let hints = ets::Hints {
+            size: stack.size,
+            extra: stack.dims.clone(),
+        };
+        let ets = match Ets::open(&file, &hints) {
             Ok(ets) => ets,
             Err(error) => {
                 debug!("VSI {name} image {} not read: {error}", file.display());
@@ -585,7 +655,7 @@ fn associated_images(layout: &Layout) -> Vec<Associated> {
         };
         let format = ets.format;
         if format.unsupported().is_some()
-            || format.sample_type != SampleType::U8
+            || format.sample_type != crate::channels::SampleType::U8
             || !matches!(format.components, 1 | 3)
         {
             debug!(
@@ -628,172 +698,4 @@ fn associated_images(layout: &Layout) -> Vec<Associated> {
         });
     }
     images
-}
-
-/// Reads the tiles of a VSI slide's image.
-struct VsiReader {
-    ets: Ets,
-    /// What each dimension after width and height is.
-    slots: Vec<Slot>,
-    /// For channel slides, where the channels are.
-    source: Option<ChannelSource>,
-    cache: TileCache,
-    /// Tiles that failed to decode, with the reason.
-    bad: Mutex<HashMap<u32, String>>,
-    /// The associated images: name, file and level.
-    associated: Vec<(&'static str, Arc<Ets>, usize)>,
-}
-
-impl VsiReader {
-    /// The plane of the `.ets` file that holds `plane` and channel plane
-    /// `channel`.
-    fn plane(&self, plane: Plane, channel: u32) -> Result<u32> {
-        let mut coordinates = [0u32; 16];
-        let count = self.slots.len().min(coordinates.len());
-        for (coordinate, slot) in coordinates.iter_mut().zip(&self.slots) {
-            *coordinate = match slot {
-                Slot::Z => plane.z,
-                Slot::Channel => channel,
-                Slot::Time => plane.t,
-                Slot::Single => 0,
-            };
-        }
-        self.ets.plane(&coordinates[..count]).ok_or_else(|| {
-            Error::InvalidArgument(format!(
-                "focal plane {}, time point {}, channel {channel} is outside the image",
-                plane.z, plane.t
-            ))
-        })
-    }
-
-    /// Tile `index` (at `column`, `row` of `level`), decoded.
-    fn tile(&self, index: u32, level: u32, column: u64, row: u64) -> Result<Arc<DecodedChunk>> {
-        let format = &self.ets.format;
-        let failure = |message: String| Error::ReadTile {
-            level,
-            x: column * u64::from(format.width),
-            y: row * u64::from(format.height),
-            message: format!("{}: {message}", self.ets.name()),
-        };
-        if let Some(message) = self.bad.lock().get(&index) {
-            return Err(failure(message.clone()));
-        }
-        self.cache.get_or_decode(0, index, || {
-            let data = self.ets.read_tile(index).map_err(|error| {
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::InvalidData
-                ) {
-                    self.remember(index, error.to_string());
-                    failure(error.to_string())
-                } else {
-                    Error::Io(error)
-                }
-            })?;
-            format.decode(&data).map_err(|message| {
-                self.remember(index, message.clone());
-                failure(message)
-            })
-        })
-    }
-
-    fn remember(&self, index: u32, message: String) {
-        let mut bad = self.bad.lock();
-        if bad.len() >= MAX_BAD_TILES {
-            bad.clear();
-        }
-        bad.insert(index, message);
-    }
-}
-
-impl RasterReader for VsiReader {
-    fn read_rgb(&self, level: u32, plane: Plane, rect: LevelRect, out: &mut [u8]) -> Result<()> {
-        let plane = self.plane(plane, 0)?;
-        let format = self.ets.format;
-        for (column, row) in grid_tiles(rect, format.width, format.height) {
-            let Some(index) = self.ets.find(level, plane, column, row) else {
-                continue;
-            };
-            let tile = self.tile(index, level, column, row)?;
-            blit_rgb(
-                &tile,
-                (column * u64::from(format.width)) as i64,
-                (row * u64::from(format.height)) as i64,
-                rect,
-                out,
-            );
-        }
-        Ok(())
-    }
-
-    fn read_channel(
-        &self,
-        level: u32,
-        plane: Plane,
-        channel: u32,
-        rect: LevelRect,
-        out: &mut [u8],
-    ) -> Result<()> {
-        let (plane, sample) = match self.source {
-            Some(ChannelSource::Samples) => (self.plane(plane, 0)?, channel as usize),
-            _ => (self.plane(plane, channel)?, 0),
-        };
-        let format = self.ets.format;
-        for (column, row) in grid_tiles(rect, format.width, format.height) {
-            let Some(index) = self.ets.find(level, plane, column, row) else {
-                continue;
-            };
-            let tile = self.tile(index, level, column, row)?;
-            blit_channel(
-                &tile,
-                sample,
-                (column * u64::from(format.width)) as i64,
-                (row * u64::from(format.height)) as i64,
-                rect,
-                out,
-            );
-        }
-        Ok(())
-    }
-
-    fn read_associated_image(&self, name: &str) -> Result<RgbaImageData> {
-        let (_, ets, level) = self
-            .associated
-            .iter()
-            .find(|(image, _, _)| *image == name)
-            .ok_or_else(|| Error::AssociatedImageNotFound(name.to_string()))?;
-        let (width, height) = ets.levels[*level];
-        let rect = LevelRect {
-            x: 0,
-            y: 0,
-            width: width as u32,
-            height: height as u32,
-        };
-        let mut pixels = crate::wsi::pixels::try_alloc(rect.pixels() * 4)?;
-        let plane = ets
-            .plane(&vec![0; ets.extra.len()])
-            .ok_or_else(|| Error::InvalidFormat(format!("{}: no first plane", ets.name())))?;
-        let format = ets.format;
-        for (column, row) in grid_tiles(rect, format.width, format.height) {
-            let Some(index) = ets.find(*level as u32, plane, column, row) else {
-                continue;
-            };
-            let data = ets.read_tile(index)?;
-            let tile = format.decode(&data).map_err(|message| {
-                Error::InvalidFormat(format!("{} ({name} image): {message}", ets.name()))
-            })?;
-            blit_rgb(
-                &tile,
-                (column * u64::from(format.width)) as i64,
-                (row * u64::from(format.height)) as i64,
-                rect,
-                &mut pixels,
-            );
-        }
-        Ok(RgbaImageData {
-            width: width as usize,
-            height: height as usize,
-            pixels,
-        })
-    }
 }
