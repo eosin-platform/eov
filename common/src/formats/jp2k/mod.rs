@@ -271,6 +271,11 @@ impl Component {
 }
 
 impl Jp2kImage {
+    /// Samples of the image, as [`decode`] counts them.
+    pub(crate) fn samples(&self) -> u64 {
+        u64::from(self.width) * u64::from(self.height) * self.components.len() as u64
+    }
+
     /// The samples of component `index` at the image's resolution, width ×
     /// height: those of a subsampled component are repeated.
     pub(crate) fn upsampled(&self, index: usize) -> Result<Cow<'_, [i32]>> {

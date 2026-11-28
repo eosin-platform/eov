@@ -60,26 +60,61 @@ impl HeaderBits<'_> {
     }
 }
 
-/// A node of a tag tree: its value is `low`, or at least that while it is
-/// not known.
+/// A node of a tag tree: what is known of its value, which is that or more,
+/// with the top bit when it is that.
 #[derive(Debug, Clone, Copy, Default)]
-struct Node {
-    low: u32,
-    known: bool,
+struct Node(u32);
+
+impl Node {
+    const KNOWN: u32 = 1 << 31;
+
+    fn low(self) -> u32 {
+        self.0 & !Self::KNOWN
+    }
+
+    fn is_known(self) -> bool {
+        self.0 & Self::KNOWN != 0
+    }
+
+    /// Reads on until the value is known or at least `limit`. It is not less
+    /// than that of the node above.
+    fn read(&mut self, bits: &mut HeaderBits, above: u32, limit: u32) -> Result<(), Stop> {
+        if self.is_known() {
+            return Ok(());
+        }
+        let mut low = self.low().max(above);
+        let mut known = 0;
+        while low < limit {
+            if bits.bit()? == 1 {
+                known = Self::KNOWN;
+                break;
+            }
+            low += 1;
+        }
+        self.0 = low | known;
+        Ok(())
+    }
 }
 
-/// A tag tree (T.800 B.10.2): a two-dimensional array of numbers, coded with
-/// the smallest number of every group of four, and so on.
+/// The tag trees (T.800 B.10.2) of the code-blocks of a precinct in a
+/// sub-band, [`INCLUSION`] and [`ZERO_PLANES`]. A tag tree codes a
+/// two-dimensional array of numbers along with the smallest number of every
+/// group of four, the smallest of every four of those, and so on.
 #[derive(Debug, Clone)]
-pub(super) struct TagTree {
+struct TagTrees {
     /// Where the nodes of each level start and how many are in a row, leaves
     /// first.
     levels: Vec<(usize, usize)>,
-    nodes: Vec<Node>,
+    nodes: Vec<[Node; 2]>,
 }
 
-impl TagTree {
-    pub fn new(width: usize, height: usize) -> Self {
+/// The layer a code-block is first included in.
+const INCLUSION: usize = 0;
+/// How many of its bit-planes are zero.
+const ZERO_PLANES: usize = 1;
+
+impl TagTrees {
+    fn new(width: usize, height: usize) -> Self {
         let mut levels = Vec::new();
         let (mut width, mut height) = (width, height);
         let mut count = 0;
@@ -94,76 +129,137 @@ impl TagTree {
         }
         Self {
             levels,
-            nodes: vec![Node::default(); count],
+            nodes: vec![Default::default(); count],
         }
     }
 
-    /// Whether the number at (`x`, `y`) is less than `threshold`.
-    fn decode(
+    /// Reads on until the number of leaf (`x`, `y`) of `tree` is known, or
+    /// until it is known not to be less than `limit`: then the level of the
+    /// highest node all of whose leaves are not.
+    fn read(
         &mut self,
         bits: &mut HeaderBits,
-        x: usize,
-        y: usize,
-        threshold: u32,
-    ) -> Result<bool, Stop> {
-        let mut node = Node::default();
+        tree: usize,
+        (x, y): (usize, usize),
+        limit: u32,
+    ) -> Result<Result<u32, usize>, Stop> {
+        let mut low = 0;
         for (level, &(start, width)) in self.levels.iter().enumerate().rev() {
-            let low = node.low;
             let index = start + (y >> level) * width + (x >> level);
-            let Some(slot) = self.nodes.get_mut(index) else {
+            let Some(nodes) = self.nodes.get_mut(index) else {
                 return Err(Stop::Damaged(
                     "a code-block that does not exist".to_string(),
                 ));
             };
-            if !slot.known {
-                slot.low = slot.low.max(low);
-                while slot.low < threshold {
-                    if bits.bit()? == 1 {
-                        slot.known = true;
-                        break;
-                    }
-                    slot.low += 1;
-                }
+            let node = &mut nodes[tree];
+            node.read(bits, low, limit)?;
+            low = node.low();
+            if low >= limit {
+                return Ok(Err(level));
             }
-            node = *slot;
         }
-        Ok(node.known && node.low < threshold)
+        Ok(Ok(low))
     }
 }
 
+/// No index.
+const NONE: u32 = u32::MAX;
+
 /// What packet headers have said about a code-block.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Block {
-    /// The compressed data, in order.
-    pub pieces: Vec<Piece>,
-    /// Bit-planes, from the first that is not all zero.
-    pub planes: u32,
+    /// Its first and last contribution in [`Pieces`].
+    first: u32,
+    last: u32,
+    /// Bit-planes, from the first that is not all zero; 0 until a packet
+    /// holds data of it.
+    pub planes: u8,
     /// Coding passes so far.
-    passes: u32,
+    passes: u8,
     /// Bits of the next length (T.800 B.10.7.1).
-    length_bits: u32,
-    /// Some packet held data of it.
-    included: bool,
+    length_bits: u8,
 }
 
 /// The code-blocks of a precinct in one sub-band.
 #[derive(Debug, Clone)]
 pub(super) struct PrecinctBand {
-    pub blocks_wide: usize,
+    blocks_wide: usize,
     pub blocks: Vec<Block>,
-    inclusion: TagTree,
-    zero_planes: TagTree,
+    trees: TagTrees,
 }
 
 impl PrecinctBand {
     pub fn new(blocks_wide: usize, blocks_high: usize) -> Self {
+        let block = Block {
+            first: NONE,
+            last: NONE,
+            planes: 0,
+            passes: 0,
+            length_bits: 3,
+        };
         Self {
             blocks_wide,
-            blocks: vec![Block::default(); blocks_wide * blocks_high],
-            inclusion: TagTree::new(blocks_wide, blocks_high),
-            zero_planes: TagTree::new(blocks_wide, blocks_high),
+            blocks: vec![block; blocks_wide * blocks_high],
+            trees: TagTrees::new(blocks_wide, blocks_high),
         }
     }
+}
+
+/// What a packet adds to a code-block.
+#[derive(Debug, Clone, Copy)]
+struct Contribution {
+    /// Where its bytes are in the tile's data.
+    start: u32,
+    /// The first of the lengths of its codeword segments.
+    lengths: u32,
+    /// The next one of the code-block.
+    next: u32,
+    passes: u8,
+}
+
+/// The compressed data of the code-blocks of a tile.
+#[derive(Debug, Default)]
+pub(super) struct Pieces {
+    contributions: Vec<Contribution>,
+    /// The bytes that each codeword segment has in each packet.
+    lengths: Vec<u32>,
+}
+
+impl Pieces {
+    /// Puts the pieces of `block`, whose code-block style is `style`, into
+    /// `out`.
+    pub fn of(&self, block: &Block, style: u8, out: &mut Vec<Piece>) {
+        out.clear();
+        let mut pass = 0;
+        let mut next = block.first;
+        while let Some(contribution) = self.contributions.get(next as usize) {
+            let mut start = contribution.start as usize;
+            let mut lengths = self.lengths.iter().skip(contribution.lengths as usize);
+            let end = pass + u32::from(contribution.passes);
+            while pass < end {
+                let passes = passes_in_segment(style, pass, end - pass);
+                let len = lengths.next().copied().unwrap_or(0);
+                out.push(Piece {
+                    start,
+                    len,
+                    passes: passes as u8,
+                });
+                start = start.saturating_add(len as usize);
+                pass += passes;
+            }
+            next = contribution.next;
+        }
+    }
+}
+
+/// How many of the `passes` coding passes from `first` on belong to the same
+/// codeword segment.
+fn passes_in_segment(style: u8, first: u32, passes: u32) -> u32 {
+    let mut count = 1;
+    while count < passes && !ends_segment(style, first + count - 1) {
+        count += 1;
+    }
+    count
 }
 
 /// The number of coding passes of a code-block in a packet (T.800 Table
@@ -186,12 +282,23 @@ fn read_passes(bits: &mut HeaderBits) -> Result<u32, Stop> {
     Ok(37 + bits.bits(7)?)
 }
 
-/// Some coding passes of a code-block in the packet being read.
-struct NewPiece {
+/// A code-block that the packet being read adds to.
+struct Addition {
     band: usize,
     block: usize,
     passes: u8,
-    len: u32,
+    /// The first of its lengths.
+    lengths: usize,
+}
+
+/// What reading the packets of a tile may take, so that no data makes it
+/// take long or need much memory.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Limits {
+    /// Code-blocks.
+    pub blocks: u64,
+    /// Times that code-blocks are looked at.
+    pub visits: u64,
 }
 
 /// Reads the packets of a tile.
@@ -202,30 +309,46 @@ pub(super) struct PacketReader<'a> {
     packed_headers: Option<(&'a [u8], usize)>,
     /// Every packet header is followed by EPH.
     end_markers: bool,
-    new: Vec<NewPiece>,
-    /// Code-blocks looked at, and how many may be.
-    visits: u64,
-    max_visits: u64,
+    additions: Vec<Addition>,
+    /// What is left.
+    limits: Limits,
+    /// What has been read.
+    pieces: Pieces,
 }
 
 impl<'a> PacketReader<'a> {
-    /// A reader of `data`, the packets of a tile, which may look at
-    /// `max_visits` code-blocks.
+    /// A reader of `data`, the packets of a tile.
     pub fn new(
         data: &'a [u8],
         packed_headers: Option<&'a [u8]>,
         end_markers: bool,
-        max_visits: u64,
+        limits: Limits,
     ) -> Self {
         Self {
             data,
             at: 0,
             packed_headers: packed_headers.map(|headers| (headers, 0)),
             end_markers,
-            new: Vec::new(),
-            visits: 0,
-            max_visits,
+            additions: Vec::new(),
+            limits,
+            pieces: Pieces::default(),
         }
+    }
+
+    /// Whether there is more after the packets read than padding, or the end
+    /// of the codestream: then the packet headers are not what they seem.
+    pub fn has_more(&self) -> bool {
+        let is_more = |rest: &[u8]| {
+            let padding = |byte: u8| rest.iter().all(|&b| b == byte);
+            !padding(0) && !padding(0xFF) && !rest.starts_with(&marker::EOC.to_be_bytes())
+        };
+        let (headers, at) = self.packed_headers.unwrap_or_default();
+        is_more(&self.data[self.at..]) || is_more(&headers[at..])
+    }
+
+    /// The compressed data of the packets read.
+    pub fn into_pieces(self) -> Pieces {
+        self.pieces
     }
 
     /// Reads the packet of `layer` of a precinct of `resolution`.
@@ -236,13 +359,17 @@ impl<'a> PacketReader<'a> {
         layer: u32,
     ) -> Result<(), Stop> {
         // A start of packet marker segment may precede the packet. (Neither
-        // packet headers nor code-block data start like it.)
-        if self.data[self.at..].starts_with(&marker::SOP.to_be_bytes()) {
-            self.at = self
-                .at
-                .checked_add(6)
-                .filter(|&at| at <= self.data.len())
-                .ok_or(Stop::Short)?;
+        // packet headers nor code-block data start like it, or end in its
+        // first byte.)
+        let start_of_packet = marker::SOP.to_be_bytes();
+        let rest = &self.data[self.at..];
+        if rest.starts_with(&start_of_packet) {
+            if rest.len() < 6 {
+                return Err(Stop::Short);
+            }
+            self.at += 6;
+        } else if *rest == start_of_packet[..1] {
+            return Err(Stop::Short);
         }
         let (source, start) = self.packed_headers.unwrap_or((self.data, self.at));
         let mut bits = HeaderBits {
@@ -251,7 +378,8 @@ impl<'a> PacketReader<'a> {
             last: 0,
             left: 0,
         };
-        self.new.clear();
+        self.additions.clear();
+        let lengths = self.pieces.lengths.len();
         if bits.bit()? == 1 {
             self.read_header(&mut bits, resolution, precinct, layer)?;
         }
@@ -271,27 +399,43 @@ impl<'a> PacketReader<'a> {
         }
 
         // The packet's body: all or nothing.
-        let mut start = self.at;
-        for piece in &self.new {
-            start = usize::try_from(piece.len)
-                .ok()
-                .and_then(|len| start.checked_add(len))
-                .filter(|&end| end <= self.data.len())
-                .ok_or(Stop::Short)?;
+        let body: u64 = self.pieces.lengths[lengths..]
+            .iter()
+            .map(|&len| u64::from(len))
+            .sum();
+        if body > (self.data.len() - self.at) as u64 {
+            return Err(Stop::Short);
         }
+        let too_much = || Stop::Damaged("more than 4 GiB of data".to_string());
         let bands = resolution.precinct_bands(precinct);
-        for piece in &self.new {
-            let block = bands
-                .get_mut(piece.band)
-                .and_then(|band| band.blocks.get_mut(piece.block));
-            if let Some(block) = block {
-                block.pieces.push(Piece {
-                    start: self.at,
-                    len: piece.len,
-                    passes: piece.passes,
-                });
+        let mut additions = self.additions.iter().peekable();
+        while let Some(addition) = additions.next() {
+            let end = match additions.peek() {
+                Some(next) => next.lengths,
+                None => self.pieces.lengths.len(),
+            };
+            let lengths = &self.pieces.lengths[addition.lengths..end];
+            let len: usize = lengths.iter().map(|&len| len as usize).sum();
+            let index = u32::try_from(self.pieces.contributions.len()).map_err(|_| too_much())?;
+            let contribution = Contribution {
+                start: u32::try_from(self.at).map_err(|_| too_much())?,
+                lengths: u32::try_from(addition.lengths).map_err(|_| too_much())?,
+                next: NONE,
+                passes: addition.passes,
+            };
+            self.at += len;
+            let Some(block) = bands
+                .get_mut(addition.band)
+                .and_then(|band| band.blocks.get_mut(addition.block))
+            else {
+                continue;
+            };
+            match self.pieces.contributions.get_mut(block.last as usize) {
+                Some(last) => last.next = index,
+                None => block.first = index,
             }
-            self.at += piece.len as usize;
+            block.last = index;
+            self.pieces.contributions.push(contribution);
         }
         Ok(())
     }
@@ -305,79 +449,75 @@ impl<'a> PacketReader<'a> {
         layer: u32,
     ) -> Result<(), Stop> {
         resolution
-            .make_precinct(precinct, self.data.len())
+            .make_precinct(precinct, &mut self.limits.blocks)
             .map_err(Stop::Damaged)?;
         let style = resolution.block_style;
         let planes: [u32; 3] =
             std::array::from_fn(|band| resolution.bands.get(band).map_or(0, |band| band.planes));
         let bands = resolution.precinct_bands(precinct);
         for (band_index, (band, planes)) in bands.iter_mut().zip(planes).enumerate() {
-            self.visits += band.blocks.len() as u64;
-            if self.visits > self.max_visits {
-                return Err(Stop::Damaged(
-                    "more quality layers than the code-blocks can have".to_string(),
-                ));
-            }
-            for (index, block) in band.blocks.iter_mut().enumerate() {
-                let (x, y) = (index % band.blocks_wide, index / band.blocks_wide);
-                if block.included {
+            let wide = band.blocks_wide;
+            let mut index = 0;
+            while index < band.blocks.len() {
+                self.limits.visits = self.limits.visits.checked_sub(1).ok_or_else(|| {
+                    Stop::Damaged("more quality layers than make sense".to_string())
+                })?;
+                let block = &mut band.blocks[index];
+                let place = (index % wide, index / wide);
+                let this = index;
+                index += 1;
+                if block.planes != 0 {
                     if bits.bit()? == 0 {
                         continue;
                     }
                 } else {
-                    if !band.inclusion.decode(bits, x, y, layer + 1)? {
+                    if let Err(level) = band.trees.read(bits, INCLUSION, place, layer + 1)? {
+                        // Nor are the other code-blocks below that node; the
+                        // next ones of this row are skipped.
+                        let next = ((place.0 >> level) + 1) << level;
+                        index = this - place.0 + next.min(wide);
                         continue;
                     }
-                    let mut zero = 0;
-                    while !band.zero_planes.decode(bits, x, y, zero + 1)? {
-                        zero += 1;
-                        if zero >= planes {
-                            break;
-                        }
-                    }
-                    block.planes = planes.saturating_sub(zero);
-                    if block.planes == 0 {
+                    let Ok(zero) = band.trees.read(bits, ZERO_PLANES, place, planes)? else {
                         return Err(Stop::Damaged("a code-block without bit-planes".to_string()));
-                    }
-                    if block.planes > MAX_PLANES {
+                    };
+                    let planes = planes - zero;
+                    if planes > MAX_PLANES {
                         return Err(Stop::Damaged(format!(
-                            "code-blocks of {} bit-planes are not supported",
-                            block.planes
+                            "code-blocks of {planes} bit-planes are not supported"
                         )));
                     }
-                    block.included = true;
-                    block.length_bits = 3;
+                    block.planes = planes as u8;
                 }
-                let mut passes = read_passes(bits)?;
-                if block.passes + passes > 3 * block.planes - 2 {
+                let passes = read_passes(bits)?;
+                let mut pass = u32::from(block.passes);
+                let end = pass + passes;
+                if end > 3 * u32::from(block.planes) - 2 {
                     return Err(Stop::Damaged(
                         "a code-block with more coding passes than it can have".to_string(),
                     ));
                 }
                 while bits.bit()? == 1 {
-                    block.length_bits += 1;
+                    block.length_bits = block.length_bits.saturating_add(1);
                 }
-                while passes > 0 {
-                    // The passes in the current codeword segment.
-                    let mut count = 1;
-                    while count < passes && !ends_segment(style, block.passes + count - 1) {
-                        count += 1;
-                    }
-                    let length_bits = block.length_bits + count.ilog2();
+                self.additions.push(Addition {
+                    band: band_index,
+                    block: this,
+                    passes: passes as u8,
+                    lengths: self.pieces.lengths.len(),
+                });
+                while pass < end {
+                    let count = passes_in_segment(style, pass, end - pass);
+                    let length_bits = u32::from(block.length_bits) + count.ilog2();
                     if length_bits > 32 {
                         return Err(Stop::Damaged(
                             "a code-block with a length of more than 32 bits".to_string(),
                         ));
                     }
-                    self.new.push(NewPiece {
-                        band: band_index,
-                        block: index,
-                        passes: count as u8,
-                        len: bits.bits(length_bits)?,
-                    });
-                    block.passes += count;
-                    passes -= count;
+                    self.pieces.lengths.push(bits.bits(length_bits)?);
+                    pass += count;
                 }
+                block.passes = end as u8;
             }
         }
         Ok(())
@@ -638,19 +778,35 @@ mod tests {
                 writer.write(&mut bits, leaf % width, leaf / width, threshold);
             }
             let bytes = bits.finish();
-            let mut tree = TagTree::new(width, height);
-            let mut bits = header_bits(&bytes);
-            for &(leaf, threshold) in &order {
-                let less = tree.decode(&mut bits, leaf % width, leaf / width, threshold);
-                assert_eq!(less, Ok(leaves[leaf] < threshold), "{width} × {height}");
+            for tree in [INCLUSION, ZERO_PLANES] {
+                let mut trees = TagTrees::new(width, height);
+                let mut bits = header_bits(&bytes);
+                for &(leaf, threshold) in &order {
+                    let place = (leaf % width, leaf / width);
+                    let read = trees.read(&mut bits, tree, place, threshold).unwrap();
+                    if leaves[leaf] < threshold {
+                        assert_eq!(read, Ok(leaves[leaf]), "{width} × {height}");
+                        continue;
+                    }
+                    // No leaf below the node it names is less.
+                    let level = read.unwrap_err();
+                    for (other, value) in leaves.iter().enumerate() {
+                        let (x, y) = (other % width, other / width);
+                        if (x >> level, y >> level) == (place.0 >> level, place.1 >> level) {
+                            assert!(*value >= threshold);
+                        }
+                    }
+                }
+                assert_eq!(bits.finish(), Ok(bytes.len()));
             }
-            assert_eq!(bits.finish(), Ok(bytes.len()));
         }
         // Trees without leaves, or asked for one that does not exist.
-        let mut empty = TagTree::new(0, 3);
-        assert!(empty.decode(&mut header_bits(&[0xFF, 0]), 0, 0, 1).is_ok());
-        let mut tree = TagTree::new(2, 2);
-        assert!(tree.decode(&mut header_bits(&[0x7F]), 9, 9, 1).is_err());
+        let mut empty = TagTrees::new(0, 3);
+        let mut bits = header_bits(&[0xFF, 0]);
+        assert!(empty.read(&mut bits, INCLUSION, (0, 0), 1).is_ok());
+        let mut trees = TagTrees::new(2, 2);
+        let mut bits = header_bits(&[0xFF, 0]);
+        assert!(trees.read(&mut bits, INCLUSION, (9, 9), 1).is_err());
     }
 
     #[test]

@@ -437,7 +437,7 @@ impl BlockDecoder {
             let decoded = if is_raw(style, pass) {
                 self.raw_passes(segment, pass..end, planes, style, table)
             } else {
-                self.passes(segment, pass..end, passes - 1, planes, style, table)
+                self.passes(segment, pass..end, planes, style, table)
             };
             self.segment = joined;
             decoded?;
@@ -446,13 +446,11 @@ impl BlockDecoder {
         Ok(())
     }
 
-    /// Decodes coding passes of an arithmetic codeword segment; `last` is the
-    /// last of the code-block.
+    /// Decodes coding passes of an arithmetic codeword segment.
     fn passes(
         &mut self,
         segment: &[u8],
         passes: std::ops::Range<u32>,
-        last: u32,
         planes: u32,
         style: u8,
         table: &[u8; 512],
@@ -469,9 +467,11 @@ impl BlockDecoder {
                     if style & block_style::SEGMENTATION != 0 {
                         let context = &mut self.contexts[UNIFORM];
                         let symbol = (0..4).fold(0, |symbol, _| symbol << 1 | mq.decode(context));
-                        // Encoders (OpenJPEG) may cut the code-block's last
-                        // segment too short for the symbol at its end.
-                        if symbol != 0xA && pass != last {
+                        // Encoders may cut the last segment of a code-block
+                        // a little too short for the symbols at its end
+                        // (OpenJPEG does): only symbols that do not depend
+                        // on what is missing can be wrong.
+                        if symbol != 0xA && !mq.is_past_end() {
                             return Err("a code-block's data is damaged".to_string());
                         }
                     }
@@ -631,5 +631,56 @@ impl BlockDecoder {
             }
         }
         mq
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code_blocks_that_cannot_be_are_errors() {
+        let shape = Shape {
+            width: 4,
+            height: 4,
+            band: Band::Ll,
+            style: 0,
+            planes: 2,
+        };
+        let piece = |start, len, passes| Piece { start, len, passes };
+        let mut decoder = BlockDecoder::new();
+        let mut decode = |shape, pieces: &[Piece]| decoder.decode(shape, pieces, &[0x12; 10]);
+        assert!(decode(shape, &[piece(0, 10, 4)]).is_ok());
+        assert!(decode(shape, &[]).is_ok());
+        // More coding passes than two bit-planes have.
+        assert!(decode(shape, &[piece(0, 10, 5)]).is_err());
+        assert!(decode(shape, &[piece(0, 5, 2), piece(5, 5, 3)]).is_err());
+        // No bit-planes, too many, or no samples, too many.
+        for planes in [0, MAX_PLANES + 1, u32::MAX] {
+            assert!(decode(Shape { planes, ..shape }, &[piece(0, 10, 1)]).is_err());
+        }
+        for (width, height) in [(0, 4), (4, 0), (65, 64), (usize::MAX, 2)] {
+            let shape = Shape {
+                width,
+                height,
+                ..shape
+            };
+            assert!(decode(shape, &[piece(0, 10, 1)]).is_err());
+        }
+        // Data that is not there.
+        for (start, len) in [(0, 11), (10, 1), (11, 0), (usize::MAX, 2), (5, u32::MAX)] {
+            assert!(decode(shape, &[piece(start, len, 1)]).is_err());
+        }
+        // The largest magnitude there can be.
+        let most = Shape {
+            planes: MAX_PLANES,
+            ..shape
+        };
+        let passes = (3 * MAX_PLANES - 2) as u8;
+        assert!(decode(most, &[piece(0, 10, passes)]).is_ok());
+        for style in 0..64 {
+            let shape = Shape { style, ..most };
+            let _ = decode(shape, &[piece(0, 10, passes)]);
+        }
     }
 }

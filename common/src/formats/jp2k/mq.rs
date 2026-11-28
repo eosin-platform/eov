@@ -134,6 +134,12 @@ impl<'a> Mq<'a> {
         mq
     }
 
+    /// Whether bytes past the end of the data have been read (or may have
+    /// been, after an 0xFF at the end).
+    pub fn is_past_end(&self) -> bool {
+        self.at > self.data.len() || (self.at == self.data.len() && self.last == 0xFF)
+    }
+
     /// Feeds the next byte to the code register (T.800 C.3.4). After an
     /// 0xFF byte the next holds seven bits, or is a marker, which ends the
     /// data.
@@ -267,12 +273,21 @@ mod tests {
 
     #[test]
     fn decoders_go_on_past_the_end_of_their_data() {
-        for data in [&[][..], &[0xFF], &[0x00], &[0xFF, 0xFF], &[0xFF, 0x90, 1]] {
+        for (data, past_end) in [
+            (&[][..], true),
+            (&[0xFF], true),
+            (&[0x00], true),
+            (&[0x12, 0x34, 0x56], true),
+            // A marker ends the data early.
+            (&[0xFF, 0xFF], false),
+            (&[0xFF, 0x90, 1], false),
+        ] {
             let mut mq = Mq::new(data);
             let mut states = [context(0), context(4), context(46)];
             for i in 0..10_000 {
                 mq.decode(&mut states[i % 3]);
             }
+            assert_eq!(mq.is_past_end(), past_end, "{data:?}");
             let mut raw = RawBits::new(data);
             for _ in 0..1000 {
                 raw.bit();

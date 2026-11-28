@@ -876,7 +876,7 @@ struct Packet {
 }
 
 /// Appends a marker segment.
-fn segment(out: &mut Vec<u8>, code: u16, content: &[u8]) {
+fn append_segment(out: &mut Vec<u8>, code: u16, content: &[u8]) {
     out.extend(code.to_be_bytes());
     out.extend((content.len() as u16 + 2).to_be_bytes());
     out.extend_from_slice(content);
@@ -947,6 +947,12 @@ impl Options {
 
     /// The marker segments that say how components are coded.
     fn parameters(&self, out: &mut Vec<u8>, sources: &[Source]) {
+        let mut segments = Vec::new();
+        let mut segment = |code: u16, content: &[u8]| {
+            let mut bytes = Vec::new();
+            append_segment(&mut bytes, code, content);
+            segments.push(bytes);
+        };
         let style = u8::from(!self.coding.precincts.is_empty())
             | u8::from(self.start_markers) << 1
             | u8::from(self.end_markers) << 2;
@@ -954,9 +960,8 @@ impl Options {
         cod.extend(self.layers.to_be_bytes());
         cod.push(u8::from(self.component_transform));
         cod.extend(coding_fields(&self.coding));
-        segment(out, marker::COD, &cod);
+        segment(marker::COD, &cod);
         segment(
-            out,
             marker::QCD,
             &step_fields(&self.coding, self, sources[0].precision),
         );
@@ -965,15 +970,15 @@ impl Options {
             if !std::ptr::eq(coding, &self.coding) {
                 let mut coc = vec![index as u8, u8::from(!coding.precincts.is_empty())];
                 coc.extend(coding_fields(coding));
-                segment(out, marker::COC, &coc);
+                segment(marker::COC, &coc);
             }
             if !std::ptr::eq(coding, &self.coding) || source.precision != sources[0].precision {
                 let mut qcc = vec![index as u8];
                 qcc.extend(step_fields(coding, self, source.precision));
-                segment(out, marker::QCC, &qcc);
+                segment(marker::QCC, &qcc);
             }
             if let Some(&shift) = self.roi.get(index).filter(|&&shift| shift > 0) {
-                segment(out, marker::RGN, &[index as u8, 0, shift]);
+                segment(marker::RGN, &[index as u8, 0, shift]);
             }
         }
         if !self.changes.is_empty() {
@@ -981,14 +986,20 @@ impl Options {
             for change in &self.changes {
                 poc.extend([change.resolutions.0, change.components.0 as u8]);
                 poc.extend(change.layers.to_be_bytes());
+                // 256 components are written as 0.
                 poc.extend([
                     change.resolutions.1,
                     change.components.1 as u8,
                     change.order as u8,
                 ]);
             }
-            segment(out, marker::POC, &poc);
+            segment(marker::POC, &poc);
         }
+        // Their order does not matter.
+        if self.seed.is_multiple_of(3) {
+            segments.reverse();
+        }
+        out.extend(segments.concat());
     }
 }
 
@@ -1022,7 +1033,7 @@ pub(crate) fn encode(width: u32, height: u32, sources: &[Source], options: &Opti
         ]);
     }
     let mut head = marker::SOC.to_be_bytes().to_vec();
-    segment(&mut head, marker::SIZ, &siz);
+    append_segment(&mut head, marker::SIZ, &siz);
     let mut tile_head = Vec::new();
     if options.in_tile_headers {
         // The main header speaks of something else.
@@ -1036,25 +1047,40 @@ pub(crate) fn encode(width: u32, height: u32, sources: &[Source], options: &Opti
                 reversible: !options.coding.reversible,
                 precincts: vec![(3, 3), (4, 5)],
             },
-            component_coding: vec![Some(options.coding.clone())],
+            component_coding: vec![Some(Coding {
+                levels: 3,
+                block: (5, 2),
+                style: 0,
+                reversible: options.coding.reversible,
+                precincts: Vec::new(),
+            })],
             roi: vec![3],
-            changes: Vec::new(),
+            // These would hold if the tile had none.
+            changes: match options.changes.is_empty() {
+                true => Vec::new(),
+                false => vec![Volume {
+                    order: Progression::Cprl,
+                    resolutions: (0, 1),
+                    components: (0, 1),
+                    layers: 1,
+                }],
+            },
             ..options.clone()
         };
         other.parameters(&mut head, sources);
         options.parameters(&mut tile_head, sources);
         if options.roi.first().is_none_or(|&shift| shift == 0) {
-            segment(&mut tile_head, marker::RGN, &[0, 0, 0]);
+            append_segment(&mut tile_head, marker::RGN, &[0, 0, 0]);
         }
     } else {
         options.parameters(&mut head, sources);
     }
     if options.informative {
-        segment(&mut head, marker::COM, b"\0\x01a test");
-        segment(&mut head, marker::CRG, &vec![0; 4 * sources.len()]);
-        segment(&mut head, marker::TLM, &[0, 0x40, 0, 0, 0, 0]);
-        segment(&mut tile_head, marker::PLT, &[0, 1, 2, 3]);
-        segment(&mut tile_head, marker::COM, b"\0\x01another");
+        append_segment(&mut head, marker::COM, b"\0\x01a test");
+        append_segment(&mut head, marker::CRG, &vec![0; 4 * sources.len()]);
+        append_segment(&mut head, marker::TLM, &[0, 0x40, 0, 0, 0, 0]);
+        append_segment(&mut tile_head, marker::PLT, &[0, 1, 2, 3]);
+        append_segment(&mut tile_head, marker::COM, b"\0\x01another");
     }
 
     // The packets of every tile, with the geometry the decoder sees.
@@ -1106,7 +1132,7 @@ fn tile_part(tile: u32, part: usize, head: &[u8], data: &[u8], open: bool) -> Ve
     let mut sot = (tile as u16).to_be_bytes().to_vec();
     sot.extend(length.to_be_bytes());
     sot.extend([part as u8, 0]);
-    segment(&mut out, marker::SOT, &sot);
+    append_segment(&mut out, marker::SOT, &sot);
     out.extend_from_slice(head);
     out.extend(marker::SOD.to_be_bytes());
     out.extend_from_slice(data);
@@ -1232,7 +1258,7 @@ fn encode_tile(
             let mut bits = BitWriter::default();
             let mut body = Vec::new();
             if options.start_markers {
-                segment(&mut body, marker::SOP, &number.to_be_bytes());
+                append_segment(&mut body, marker::SOP, &number.to_be_bytes());
             }
             number = number.wrapping_add(1);
             let layer = id.layer as usize;
@@ -1345,7 +1371,7 @@ fn assemble(
         for (number, piece) in pieces.iter().enumerate() {
             let mut ppm = vec![number as u8];
             ppm.extend_from_slice(piece);
-            segment(&mut head, marker::PPM, &ppm);
+            append_segment(&mut head, marker::PPM, &ppm);
         }
     }
     let count = parts.len();
@@ -1371,7 +1397,7 @@ fn assemble(
             for (index, piece) in pieces.iter().enumerate().rev() {
                 let mut ppt = vec![(first + index) as u8];
                 ppt.extend_from_slice(piece);
-                segment(&mut own_head, marker::PPT, &ppt);
+                append_segment(&mut own_head, marker::PPT, &ppt);
             }
         }
         let data: Vec<u8> = packets.iter().flat_map(|p| p.body.clone()).collect();

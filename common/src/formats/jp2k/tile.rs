@@ -3,7 +3,9 @@
 
 use super::block::{Band, BlockDecoder, SIGN, Shape};
 use super::codestream::{Codestream, CodingStyle, Params, Quantisation, TilePart};
-use super::packet::{Axis, Grid, PacketId, PacketReader, PrecinctBand, Stop, in_order};
+use super::packet::{
+    Axis, Grid, Limits, PacketId, PacketReader, Pieces, PrecinctBand, Stop, in_order,
+};
 use super::wavelet::{self, Level};
 use super::{Component, Result};
 use std::borrow::Cow;
@@ -137,23 +139,21 @@ impl Resolution {
         (rect, [column, row, columns, rows])
     }
 
-    /// Makes room for the code-blocks of a precinct, in a tile with `data`
-    /// bytes.
-    pub fn make_precinct(&mut self, precinct: usize, data: usize) -> Result<()> {
+    /// Makes room for the code-blocks of a precinct, unless they are more
+    /// than `left`, which they are taken from.
+    pub fn make_precinct(&mut self, precinct: usize, left: &mut u64) -> Result<()> {
         let wanted = self.precincts.get(precinct);
         if wanted.is_none_or(|precinct| precinct.bands.is_some()) {
             return Ok(());
         }
         let mut bands = Vec::with_capacity(self.bands.len());
-        let mut blocks = 0;
         for band in &self.bands {
             let (_, [_, _, columns, rows]) = self.precinct_band(band, precinct);
-            let (columns, rows) = (columns as usize, rows as usize);
-            blocks += columns as u64 * rows as u64;
-            if blocks > (1 << 16) + 64 * data as u64 {
-                return Err(format!("{blocks} code-blocks in {data} bytes"));
-            }
-            bands.push(PrecinctBand::new(columns, rows));
+            let blocks = u64::from(columns) * u64::from(rows);
+            *left = left
+                .checked_sub(blocks)
+                .ok_or_else(|| "more code-blocks than the data can hold".to_string())?;
+            bands.push(PrecinctBand::new(columns as usize, rows as usize));
         }
         if let Some(slot) = self.precincts.get_mut(precinct) {
             slot.bands = Some(bands.into());
@@ -369,11 +369,15 @@ impl Tile {
     }
 
     /// The precincts of every resolution, in the tile that covers `tile`;
-    /// makes room for what is read of them, when `data` bytes may hold
-    /// them.
+    /// makes room for what is read of them, unless they are more than `data`
+    /// bytes can hold.
     pub fn grids(&mut self, stream: &Codestream, tile: Rect, data: usize) -> Result<Vec<Grid>> {
         let mut grids = Vec::new();
         let mut precincts = 0u64;
+        // Every precinct has a byte of packet header at least; some may be
+        // missing at the end. Precincts of fewer than 64 samples on average
+        // make sense in small tiles only.
+        let most = (4096 + 8 * data as u64).min((1 << 16) + self.samples() / 64);
         for (index, component) in self.components.iter_mut().enumerate() {
             let size = &stream.size.components[index];
             let top = component.resolutions.len() - 1;
@@ -392,9 +396,8 @@ impl Tile {
                 }
                 let count = u64::from(grid.x.count) * u64::from(grid.y.count);
                 precincts += count;
-                // Every precinct has a byte of packet header at least.
-                if precincts > 4096 + 8 * data as u64 {
-                    return Err(format!("{precincts} precincts in {data} bytes"));
+                if precincts > most {
+                    return Err("more precincts than the data can hold".to_string());
                 }
                 resolution.precincts_wide = grid.x.count;
                 resolution.precincts = vec![Precinct::default(); count as usize];
@@ -402,6 +405,26 @@ impl Tile {
             }
         }
         Ok(grids)
+    }
+
+    /// Samples of the tile.
+    fn samples(&self) -> u64 {
+        self.components
+            .iter()
+            .filter_map(|component| component.resolutions.last())
+            .map(|top| top.rect.width() as u64 * top.rect.height() as u64)
+            .sum()
+    }
+
+    /// What reading the packets of the tile, `data` bytes, may take.
+    fn limits(&self, data: usize) -> Limits {
+        let samples = self.samples();
+        let blocks = (1 << 16) + (samples / 1024 + 64 * data as u64).min(samples / 8);
+        Limits {
+            blocks,
+            // Every layer looks at every code-block.
+            visits: (1 << 24) + 256 * self.blocks(),
+        }
     }
 
     /// Packets of the tile.
@@ -470,6 +493,13 @@ impl Tile {
     }
 }
 
+/// The packets of a tile.
+struct TileData<'a> {
+    bytes: &'a [u8],
+    /// Where the data of code-blocks is in them.
+    pieces: Pieces,
+}
+
 /// The coefficients, then the samples, of a tile-component.
 enum Plane {
     Reversible(Vec<i32>),
@@ -489,7 +519,7 @@ pub(super) fn zeros<T: Copy + Default>(len: usize) -> Result<Vec<T>> {
 impl TileComponent {
     /// Decodes the code-blocks, whose data is in `data`, and transforms them
     /// back to resolution `top`.
-    fn decode(&self, data: &[u8], top: usize, decoder: &mut BlockDecoder) -> Result<Plane> {
+    fn decode(&self, data: &TileData, top: usize, decoder: &mut BlockDecoder) -> Result<Plane> {
         let resolutions = self
             .resolutions
             .get(..=top)
@@ -548,12 +578,13 @@ impl TileComponent {
     fn blocks<S: Copy, C: Fn(u32) -> S>(
         &self,
         resolutions: &[Resolution],
-        data: &[u8],
+        data: &TileData,
         decoder: &mut BlockDecoder,
         stride: usize,
         plane: &mut [S],
         convert: impl Fn(&SubBand) -> C,
     ) -> Result<()> {
+        let mut pieces = Vec::new();
         for resolution in resolutions {
             for (index, precinct) in resolution.precincts.iter().enumerate() {
                 let Some(bands) = &precinct.bands else {
@@ -563,7 +594,8 @@ impl TileComponent {
                     let convert = convert(band);
                     let (rect, cells) = resolution.precinct_band(band, index);
                     for (number, block) in blocks.blocks.iter().enumerate() {
-                        if block.pieces.is_empty() {
+                        data.pieces.of(block, resolution.block_style, &mut pieces);
+                        if pieces.is_empty() {
                             continue;
                         }
                         let place = resolution.block(band, &rect, cells, number);
@@ -572,9 +604,9 @@ impl TileComponent {
                             height: place.height,
                             band: band.band,
                             style: resolution.block_style,
-                            planes: block.planes,
+                            planes: u32::from(block.planes),
                         };
-                        decoder.decode(shape, &block.pieces, data)?;
+                        decoder.decode(shape, &pieces, data.bytes)?;
                         let rows = plane
                             .chunks_mut(stride.max(1))
                             .skip(place.y)
@@ -677,7 +709,7 @@ fn store(plane: &Plane, rect: Rect, component: &mut Component) {
                     return;
                 };
                 for (out, sample) in row.iter_mut().zip(samples) {
-                    *out = sample.wrapping_add(shift).clamp(low, high);
+                    *out = (*sample).clamp(low - shift, high - shift) + shift;
                 }
             }
         }
@@ -743,15 +775,15 @@ pub(super) fn decode(
         }
     }
 
-    // Packets. The first tile-part of a tile lists all of them, so whatever
-    // the header says applies to all.
+    // Packets, of all tile-parts in one: they do not go on from one into the
+    // next, and nothing in between changes how they are read.
     let bytes = data.len() + headers.as_ref().map_or(0, Vec::len);
     let grids = tile.grids(stream, bounds, bytes)?;
     let mut reader = PacketReader::new(
         data,
         headers.as_deref(),
         params.end_markers,
-        (1 << 24) + 256 * tile.blocks(),
+        tile.limits(bytes),
     );
     let mut stop = None;
     for volume in params.volumes() {
@@ -769,6 +801,13 @@ pub(super) fn decode(
         Some(Stop::Short) => false,
         None => tile.read == tile.packets(),
     };
+    if complete {
+        // Tiles in several tile-parts may hold some packets twice: OpenJPEG
+        // writes such when a resolution of the tile is empty.
+        if reader.has_more() && (parts.len() == 1 || headers.is_some()) {
+            return Err(format!("tile {index} has more data than packets"));
+        }
+    }
     if !complete {
         // Only the end of the codestream may be missing.
         if !parts.last().is_some_and(|part| part.cut) {
@@ -780,18 +819,33 @@ pub(super) fn decode(
     }
 
     // Coefficients to samples.
-    let mut planes: Vec<Plane> = Vec::new();
-    let transformed = if params.component_transform && tile.components.len() >= 3 {
-        3
-    } else {
-        0
+    let data = TileData {
+        bytes: data,
+        pieces: reader.into_pieces(),
     };
+    let mut planes: Vec<Plane> = Vec::new();
+    let transformed = match params.component_transform {
+        true if tile.components.len() >= 3 => 3,
+        _ => 0,
+    };
+    let rects: Vec<Rect> = tile
+        .components
+        .iter()
+        .map(|component| {
+            component.resolutions[component.resolutions.len() - 1 - usize::from(discard)].rect
+        })
+        .collect();
+    if rects[..transformed]
+        .windows(2)
+        .any(|pair| pair[0] != pair[1])
+    {
+        return Err("components of different sizes transformed together".to_string());
+    }
     for (number, component) in tile.components.iter().enumerate() {
         let top = component.resolutions.len() - 1 - usize::from(discard);
-        let rect = component.resolutions[top].rect;
-        let plane = component.decode(data, top, decoder)?;
+        let plane = component.decode(&data, top, decoder)?;
         if number >= transformed {
-            store(&plane, rect, &mut components[number]);
+            store(&plane, rects[number], &mut components[number]);
             continue;
         }
         planes.push(plane);
@@ -803,24 +857,90 @@ pub(super) fn decode(
                 Plane::Reversible(first),
                 Plane::Reversible(second),
                 Plane::Reversible(third),
-            ] if first.len() == second.len() && first.len() == third.len() => {
-                inverse_rct(first, second, third);
-            }
+            ] => inverse_rct(first, second, third),
             [
                 Plane::Irreversible(first),
                 Plane::Irreversible(second),
                 Plane::Irreversible(third),
-            ] if first.len() == second.len() && first.len() == third.len() => {
-                inverse_ict(first, second, third);
-            }
-            _ => return Err("components of different kinds transformed together".to_string()),
+            ] => inverse_ict(first, second, third),
+            _ => return Err("components of different wavelets transformed together".to_string()),
         }
         for (number, plane) in planes.drain(..).enumerate() {
-            let component = &tile.components[number];
-            let rect =
-                component.resolutions[component.resolutions.len() - 1 - usize::from(discard)].rect;
-            store(&plane, rect, &mut components[number]);
+            store(&plane, rects[number], &mut components[number]);
         }
     }
     Ok(complete)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_in_a_region_of_interest_are_shifted_back() {
+        // Values are twice the magnitude plus the half of the last bit-plane
+        // decoded.
+        for sign in [0, SIGN] {
+            // Below the shift: the background, as it is.
+            for value in [0, 1, 3, 2 * 15 + 1, 2 * 8 + 8] {
+                assert_eq!(unshift(value | sign, 4), value | sign);
+            }
+            // Decoded to the last bit-plane: the half comes back.
+            assert_eq!(unshift((2 * 16 + 1) | sign, 4), (2 + 1) | sign);
+            assert_eq!(unshift((2 * 0xA0 + 1) | sign, 4), (2 * 0xA + 1) | sign);
+            // Into the zeros below the region's values, or not as far.
+            assert_eq!(unshift((2 * 0xA0 + 4) | sign, 4), (2 * 0xA + 1) | sign);
+            assert_eq!(unshift((2 * 0xA0 + 16) | sign, 4), (2 * 0xA + 1) | sign);
+            assert_eq!(unshift((2 * 0xA0 + 32) | sign, 4), (2 * 0xA + 2) | sign);
+            for shift in [31, 37, 255] {
+                assert_eq!(unshift(0x7FFF_FFFF | sign, shift), 0x7FFF_FFFF | sign);
+            }
+        }
+    }
+
+    #[test]
+    fn samples_are_rounded_shifted_and_clamped() {
+        let component = |precision, signed| Component {
+            width: 8,
+            height: 1,
+            xrsiz: 1,
+            yrsiz: 1,
+            precision,
+            signed,
+            samples: vec![99; 8],
+            x0: 10,
+            y0: 5,
+        };
+        let rect = Rect {
+            x0: 11,
+            y0: 5,
+            x1: 18,
+            y1: 6,
+        };
+        let floats = [-0.4, 0.6, -1.6, 127.4, 1e9, -1e9, f32::NAN];
+        let integers = [-1, 1, -2, 127, i32::MAX, i32::MIN, 0];
+        let stored = |plane: &Plane, precision, signed| {
+            let mut component = component(precision, signed);
+            store(plane, rect, &mut component);
+            assert_eq!(component.samples[0], 99);
+            component.samples[1..7].to_vec()
+        };
+        let irreversible = Plane::Irreversible(floats.to_vec());
+        let reversible = Plane::Reversible(integers.to_vec());
+        assert_eq!(
+            stored(&irreversible, 8, false),
+            [128, 129, 126, 255, 255, 0]
+        );
+        assert_eq!(stored(&reversible, 8, false), [127, 129, 126, 255, 255, 0]);
+        assert_eq!(
+            stored(&irreversible, 16, true),
+            [0, 1, -2, 127, 32_767, -32_768]
+        );
+        assert_eq!(
+            stored(&reversible, 16, true),
+            [-1, 1, -2, 127, 32_767, -32_768]
+        );
+        assert_eq!(stored(&irreversible, 1, false), [1, 1, 0, 1, 1, 0]);
+        assert_eq!(stored(&irreversible, 1, true), [0, 0, -1, 0, 0, -1]);
+    }
 }
