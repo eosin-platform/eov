@@ -23,8 +23,8 @@
 //!   them and describes it: levels, focal planes, optical paths,
 //!   associated images.
 //! - [`frames`] finds the frames in the (encapsulated or native) pixel
-//!   data; [`reader`] decodes them (JPEG baseline and uncompressed, 8 bits
-//!   per sample) and pastes them where the layout says.
+//!   data; [`reader`] decodes them (JPEG, JPEG 2000 and uncompressed, 8
+//!   bits per sample) and pastes them where the layout says.
 //! - [`properties`] publishes the attributes of the level-0 image as
 //!   `dicom.*` properties, as OpenSlide does.
 //!
