@@ -27,7 +27,7 @@ msgstr "inget grafikkort för Vulkan, DirectX 12 eller Metal hittades"
 msgid "only software graphics adapters were found ({})"
 msgstr "endast programvarubaserade grafikkort hittades ({})"
 
-#: app/src/backend.rs:224 app/src/win_console.rs:292
+#: app/src/backend.rs:233 app/src/win_console.rs:292
 msgid "eov could not start"
 msgstr "eov kunde inte starta"
 
@@ -95,11 +95,11 @@ msgstr "Färger som skannade (färghantering av)"
 
 #. Translators: the status line when a slide that is open already is
 #. shown again (its tab is brought to the front).
-#: app/src/callbacks.rs:650 app/src/file_ops.rs:607 app/src/file_ops.rs:1094
+#: app/src/callbacks.rs:650 app/src/file_ops.rs:611 app/src/file_ops.rs:1096
 msgid "Switched to {}"
 msgstr "Växlade till {}"
 
-#: app/src/callbacks.rs:688 app/src/file_ops.rs:633
+#: app/src/callbacks.rs:688 app/src/file_ops.rs:637
 msgid "Opened new tab for {}"
 msgstr "Ny flik öppnades för {}"
 
@@ -113,11 +113,11 @@ msgstr "WSI-filer"
 msgid "All files"
 msgstr "Alla filer"
 
-#: app/src/callbacks.rs:1282
+#: app/src/callbacks.rs:1326
 msgid "GPU renderer unavailable; using CPU renderer"
 msgstr "GPU-renderaren är inte tillgänglig; CPU-renderaren används"
 
-#: app/src/callbacks.rs:2488
+#: app/src/callbacks.rs:2532
 msgid "“{text}” is not an angle: type degrees clockwise, such as {example}"
 msgstr "”{text}” är ingen vinkel: ange grader medurs, t.ex. {example}"
 
@@ -172,47 +172,47 @@ msgstr "Kanalerna kunde inte ändras: {}"
 msgid "Channels · {}"
 msgstr "Kanaler · {}"
 
-#: app/src/color.rs:296
+#: app/src/color.rs:303
 msgid "the slide has no colour profile"
 msgstr "preparatet har ingen färgprofil"
 
 #. Translators: {} is the error reading the slide gave.
-#: app/src/color.rs:298
+#: app/src/color.rs:305
 msgid "the colour profile cannot be read: {}"
 msgstr "färgprofilen kan inte läsas: {}"
 
 #. Translators: {} is the error of the profile, as the
 #. program that reads profiles words it.
-#: app/src/color.rs:302
+#: app/src/color.rs:309
 msgid "the colour profile cannot be read ({})"
 msgstr "färgprofilen kan inte läsas ({})"
 
 #. Translators: {} says which kind of profile it is instead.
-#: app/src/color.rs:306
+#: app/src/color.rs:313
 msgid "the colour profile is not an RGB profile ({})"
 msgstr "färgprofilen är ingen RGB-profil ({})"
 
 #. Translators: {} is the error of the conversion, as the
 #. program that converts colours words it.
-#: app/src/color.rs:312
+#: app/src/color.rs:319
 msgid "the colour profile cannot be converted to sRGB ({})"
 msgstr "färgprofilen kan inte konverteras till sRGB ({})"
 
-#: app/src/color.rs:316
+#: app/src/color.rs:323
 msgid "reading the colour profile failed unexpectedly"
 msgstr "läsningen av färgprofilen misslyckades oväntat"
 
 #. Translators: {} is the system's error.
-#: app/src/color.rs:318
+#: app/src/color.rs:325
 msgid "cannot start a worker thread: {}"
 msgstr "kan inte starta en arbetstråd: {}"
 
-#: app/src/color.rs:578
+#: app/src/color.rs:585
 msgid "Reading the slide's colour profile…"
 msgstr "Läser preparatets färgprofil…"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:581
+#: app/src/color.rs:588
 msgid ""
 "Colour-managed: the slide's profile \"{}\" is converted to sRGB. Click to "
 "show the colours as scanned"
@@ -221,17 +221,17 @@ msgstr ""
 "visa färgerna som de skannades"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:586
+#: app/src/color.rs:593
 msgid "Colours as scanned. Click to convert the slide's profile \"{}\" to sRGB"
 msgstr ""
 "Färger som skannade. Klicka för att konvertera preparatets profil ”{}” till "
 "sRGB"
 
-#: app/src/color.rs:589
+#: app/src/color.rs:596
 msgid "Not colour-managed: {}"
 msgstr "Inte färghanterat: {}"
 
-#: app/src/color.rs:634 app/src/export_dialog.rs:229
+#: app/src/color.rs:641 app/src/export_dialog.rs:240
 msgid "Stain normalisation is unavailable for this slide: {}"
 msgstr "Färgnormalisering är inte tillgänglig för det här preparatet: {}"
 
@@ -457,31 +457,31 @@ msgstr[1] "{n} av dem misslyckades."
 
 #. Translators: {program} is a program that opens folders; {status}
 #. is how it ended, as the system says it ("exit status: 1").
-#: app/src/desktop.rs:208
+#: app/src/desktop.rs:207
 msgid "{program} failed ({status})"
 msgstr "{program} misslyckades ({status})"
 
-#: app/src/desktop.rs:212
+#: app/src/desktop.rs:211
 msgid "no program to open folders was found"
 msgstr "inget program för att öppna mappar hittades"
 
-#: app/src/desktop.rs:213
+#: app/src/desktop.rs:212
 msgid "{} no longer exists"
 msgstr "{} finns inte längre"
 
-#: app/src/desktop.rs:215
+#: app/src/desktop.rs:214
 msgid "{} is not an absolute path"
 msgstr "{} är ingen absolut sökväg"
 
-#: app/src/desktop.rs:218
+#: app/src/desktop.rs:217
 msgid "{} has no parent folder"
 msgstr "{} har ingen överordnad mapp"
 
-#: app/src/desktop.rs:372
+#: app/src/desktop.rs:375
 msgid "Could not show {} in the file manager"
 msgstr "{} kunde inte visas i filhanteraren"
 
-#: app/src/desktop.rs:380 app/src/desktop.rs:397
+#: app/src/desktop.rs:383 app/src/desktop.rs:400
 msgid "Could not open the file manager"
 msgstr "Filhanteraren kunde inte öppnas"
 
@@ -506,18 +506,18 @@ msgid "unknown packaging"
 msgstr "okänd paketering"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/export_dialog.rs:208
+#: app/src/export_dialog.rs:219
 msgid "Colour-managed: \"{}\" converted to sRGB"
 msgstr "Färghanterat: ”{}” konverteras till sRGB"
 
-#: app/src/export_dialog.rs:212
+#: app/src/export_dialog.rs:223
 msgid "Colours as scanned; the slide's colour profile is embedded"
 msgstr "Färger som skannade; preparatets färgprofil bäddas in"
 
 #. Translators: a note of the Export Image dialog. {letters} lists the
 #. letters (or characters) of labels people wrote on overlays (annotations,
 #. plugins) that the font of exported images does not have, such as "ș ț".
-#: app/src/export_dialog.rs:527
+#: app/src/export_dialog.rs:538
 msgid ""
 "This letter of the labels cannot be drawn into the image and is left blank: "
 "{letters}"
@@ -531,20 +531,20 @@ msgstr[1] ""
 "De här tecknen i överläggens etiketter kan inte ritas in i bilden och lämnas "
 "tomma: {letters}"
 
-#: app/src/export_dialog.rs:775
+#: app/src/export_dialog.rs:786
 msgid "No scale bar: the slide has no pixel size."
 msgstr "Inget skalstreck: preparatet har ingen pixelstorlek."
 
 #. Translators: a step of the colour processing the export cannot
 #. apply.
-#: app/src/export_dialog.rs:805
+#: app/src/export_dialog.rs:816
 msgid "Not applied: {}"
 msgstr "Inte tillämpat: {}"
 
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. A coarser level of the slide filled their areas.
-#: app/src/export_dialog.rs:821
+#: app/src/export_dialog.rs:832
 msgid ""
 "{n} tile of {total} could not be read; its area was filled from a lower-"
 "resolution level."
@@ -561,85 +561,85 @@ msgstr[1] ""
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. Their areas show the background.
-#: app/src/export_dialog.rs:831
+#: app/src/export_dialog.rs:842
 msgid "{n} tile of {total} could not be read and is left as background."
 msgid_plural ""
 "{n} tiles of {total} could not be read and are left as background."
 msgstr[0] "{n} platta av {total} kunde inte läsas och lämnas som bakgrund."
 msgstr[1] "{n} plattor av {total} kunde inte läsas och lämnas som bakgrund."
 
-#: app/src/export_dialog.rs:1167
+#: app/src/export_dialog.rs:1181
 msgid "Open a slide to export an image"
 msgstr "Öppna ett preparat för att exportera en bild"
 
-#: app/src/export_dialog.rs:1357
+#: app/src/export_dialog.rs:1383
 msgid "Preview failed: {}"
 msgstr "Förhandsvisningen misslyckades: {}"
 
-#: app/src/export_dialog.rs:1382
+#: app/src/export_dialog.rs:1408
 msgid "The slide is no longer shown in this pane"
 msgstr "Preparatet visas inte längre i den här rutan"
 
 #. Translators: a file type in the Export Image dialog.
-#: app/src/export_dialog.rs:1389
+#: app/src/export_dialog.rs:1415
 msgid "PNG image"
 msgstr "PNG-bild"
 
-#: app/src/export_dialog.rs:1390
+#: app/src/export_dialog.rs:1416
 msgid "JPEG image"
 msgstr "JPEG-bild"
 
-#: app/src/export_dialog.rs:1391
+#: app/src/export_dialog.rs:1417
 msgid "TIFF image"
 msgstr "TIFF-bild"
 
-#: app/src/export_dialog.rs:1418
+#: app/src/export_dialog.rs:1444
 msgid "Exporting {}"
 msgstr "Exporterar {}"
 
-#: app/src/export_dialog.rs:1470
+#: app/src/export_dialog.rs:1496
 msgid "{width} × {height} px, saved to {path}"
 msgstr "{width} × {height} px, sparad i {path}"
 
-#: app/src/export_dialog.rs:1477
+#: app/src/export_dialog.rs:1503
 msgid "Exported {}"
 msgstr "{} har exporterats"
 
-#: app/src/export_dialog.rs:1485 app/src/save_copy.rs:618
+#: app/src/export_dialog.rs:1511 app/src/save_copy.rs:621
 msgid "{} is incomplete"
 msgstr "{} är ofullständig"
 
-#: app/src/export_dialog.rs:1491
+#: app/src/export_dialog.rs:1517
 msgid "Export cancelled"
 msgstr "Exporten avbröts"
 
-#: app/src/export_dialog.rs:1494
+#: app/src/export_dialog.rs:1520
 msgid "Could not export {}"
 msgstr "{} kunde inte exporteras"
 
-#: app/src/export_dialog.rs:1522
+#: app/src/export_dialog.rs:1548
 msgid "No slide to copy in this pane"
 msgstr "Inget preparat att kopiera i den här rutan"
 
-#: app/src/export_dialog.rs:1531
+#: app/src/export_dialog.rs:1557
 msgid "Copying the view…"
 msgstr "Kopierar vyn…"
 
-#: app/src/export_dialog.rs:1564 app/src/export_dialog.rs:1576
+#: app/src/export_dialog.rs:1590 app/src/export_dialog.rs:1602
 msgid "Could not copy the view"
 msgstr "Vyn kunde inte kopieras"
 
-#: app/src/export_dialog.rs:1586
+#: app/src/export_dialog.rs:1612
 msgid "Viewport image copied to the clipboard"
 msgstr "Bilden av visningsområdet har kopierats till urklipp"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1593
+#: app/src/export_dialog.rs:1619
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "Exportera bild (Ctrl+E) sparar i stället vyn till en fil."
 
-#: app/src/export_dialog.rs:1596
+#: app/src/export_dialog.rs:1622
 msgid "Could not copy the image to the clipboard"
 msgstr "Bilden kunde inte kopieras till urklipp"
 
@@ -700,29 +700,29 @@ msgstr "Färgning: {}"
 msgid "Browsing {}"
 msgstr "Bläddrar i {}"
 
-#: app/src/file_ops.rs:719
+#: app/src/file_ops.rs:723
 msgid "Opening {}…"
 msgstr "Öppnar {}…"
 
-#: app/src/file_ops.rs:915
+#: app/src/file_ops.rs:919
 msgid "Could not show {} exactly as asked"
 msgstr "{} kunde inte visas exakt som begärt"
 
-#: app/src/file_ops.rs:1018
+#: app/src/file_ops.rs:1020
 msgid "Could not open {name}: {error}"
 msgstr "{name} kunde inte öppnas: {error}"
 
-#: app/src/file_ops.rs:1025 app/src/launch.rs:957
+#: app/src/file_ops.rs:1027 app/src/launch.rs:998
 msgid "Could not open {}"
 msgstr "{} kunde inte öppnas"
 
-#: app/src/file_ops.rs:1084
+#: app/src/file_ops.rs:1086
 msgid "Opened {name} ({n} level)"
 msgid_plural "Opened {name} ({n} levels)"
 msgstr[0] "{name} har öppnats ({n} nivå)"
 msgstr[1] "{name} har öppnats ({n} nivåer)"
 
-#: app/src/file_ops.rs:1121
+#: app/src/file_ops.rs:1123
 msgid "{n} focal plane"
 msgid_plural "{n} focal planes"
 msgstr[0] "{n} fokalplan"
@@ -730,13 +730,13 @@ msgstr[1] "{n} fokalplan"
 
 #. Translators: after the colon, the keys that step through the
 #. focal planes.
-#: app/src/file_ops.rs:1126
+#: app/src/file_ops.rs:1128
 msgid "{n} focal plane: {keys}"
 msgid_plural "{n} focal planes: {keys}"
 msgstr[0] "{n} fokalplan: {keys}"
 msgstr[1] "{n} fokalplan: {keys}"
 
-#: app/src/file_ops.rs:1135
+#: app/src/file_ops.rs:1137
 msgid "{n} time point"
 msgid_plural "{n} time points"
 msgstr[0] "{n} tidpunkt"
@@ -744,7 +744,7 @@ msgstr[1] "{n} tidpunkter"
 
 #. Translators: after the colon, the keys that step through the
 #. time points.
-#: app/src/file_ops.rs:1140
+#: app/src/file_ops.rs:1142
 msgid "{n} time point: {keys}"
 msgid_plural "{n} time points: {keys}"
 msgstr[0] "{n} tidpunkt: {keys}"
@@ -753,96 +753,118 @@ msgstr[1] "{n} tidpunkter: {keys}"
 #. Translators: the name of a file type, as file managers show it (in
 #. the Type column, for example). Aperio, a maker of slide scanners,
 #. stays as it is.
-#: app/src/file_types/mod.rs:231
+#: app/src/file_types/mod.rs:253
 msgctxt "File type"
 msgid "Aperio whole-slide image"
 msgstr "Digitalt preparat (Aperio)"
 
 #. Translators: the name of a file type in file managers. Hamamatsu (a
 #. maker of slide scanners) and NDPI (its format) stay as they are.
-#: app/src/file_types/mod.rs:234
+#: app/src/file_types/mod.rs:256
 msgctxt "File type"
 msgid "Hamamatsu NDPI whole-slide image"
 msgstr "Digitalt preparat (Hamamatsu NDPI)"
 
 #. Translators: the name of a file type in file managers. Hamamatsu (a
 #. maker of slide scanners) and VMS (its format) stay as they are.
-#: app/src/file_types/mod.rs:237
+#: app/src/file_types/mod.rs:259
 msgctxt "File type"
 msgid "Hamamatsu VMS whole-slide image"
 msgstr "Digitalt preparat (Hamamatsu VMS)"
 
 #. Translators: the name of a file type in file managers. Hamamatsu (a
 #. maker of slide scanners) and VMU (its format) stay as they are.
-#: app/src/file_types/mod.rs:240
+#: app/src/file_types/mod.rs:262
 msgctxt "File type"
 msgid "Hamamatsu VMU whole-slide image"
 msgstr "Digitalt preparat (Hamamatsu VMU)"
 
 #. Translators: the name of a file type in file managers. Leica (a
 #. maker of slide scanners) and SCN (its format) stay as they are.
-#: app/src/file_types/mod.rs:243
+#: app/src/file_types/mod.rs:265
 msgctxt "File type"
 msgid "Leica SCN whole-slide image"
 msgstr "Digitalt preparat (Leica SCN)"
 
 #. Translators: the name of a file type in file managers. MIRAX (the
 #. format of 3DHISTECH's slide scanners) stays as it is.
-#: app/src/file_types/mod.rs:246
+#: app/src/file_types/mod.rs:268
 msgctxt "File type"
 msgid "MIRAX whole-slide image"
 msgstr "Digitalt preparat (MIRAX)"
 
 #. Translators: the name of a file type in file managers. Sakura, a
 #. maker of slide scanners, stays as it is.
-#: app/src/file_types/mod.rs:249
+#: app/src/file_types/mod.rs:271
 msgctxt "File type"
 msgid "Sakura whole-slide image"
 msgstr "Digitalt preparat (Sakura)"
 
 #. Translators: the name of a file type in file managers. Ventana, a
 #. maker of slide scanners, stays as it is.
-#: app/src/file_types/mod.rs:252
+#: app/src/file_types/mod.rs:274
 msgctxt "File type"
 msgid "Ventana whole-slide image"
 msgstr "Digitalt preparat (Ventana)"
 
 #. Translators: the name of a file type in file managers. Zeiss (a
 #. maker of slide scanners) and CZI (its format) stay as they are.
-#: app/src/file_types/mod.rs:255
+#: app/src/file_types/mod.rs:277
 msgctxt "File type"
 msgid "Zeiss CZI whole-slide image"
 msgstr "Digitalt preparat (Zeiss CZI)"
 
+#. Translators: the name of a file type in file managers. Olympus (a
+#. maker of slide scanners, now Evident) and VSI (its format) stay as
+#. they are.
+#: app/src/file_types/mod.rs:281
+msgctxt "File type"
+msgid "Olympus VSI whole-slide image"
+msgstr "Digitalt preparat (Olympus VSI)"
+
+#. Translators: the name of a file type in file managers. Leica (a
+#. maker of microscopes) and LIF (its format) stay as they are.
+#: app/src/file_types/mod.rs:284
+msgctxt "File type"
+msgid "Leica LIF microscopy image"
+msgstr "Mikroskopbild (Leica LIF)"
+
+#. Translators: the name of a file type in file managers. Philips (a
+#. maker of slide scanners) and iSyntax (its format) stay as they are.
+#: app/src/file_types/mod.rs:287
+msgctxt "File type"
+msgid "Philips iSyntax whole-slide image"
+msgstr "Digitalt preparat (Philips iSyntax)"
+
 #. Translators: the name of a file type in file managers. Akoya (a
 #. maker of slide scanners) and QPTIFF (its format) stay as they are.
-#: app/src/file_types/mod.rs:258
+#: app/src/file_types/mod.rs:290
 msgctxt "File type"
 msgid "Akoya QPTIFF whole-slide image"
 msgstr "Digitalt preparat (Akoya QPTIFF)"
 
 #. Translators: the name of a file type in file managers. BigTIFF, the
 #. variant of TIFF for very large images, stays as it is.
-#: app/src/file_types/mod.rs:261
+#: app/src/file_types/mod.rs:293
 msgctxt "File type"
 msgid "BigTIFF image"
 msgstr "BigTIFF-bild"
 
 #. Translators: the kind of program, under its name in application menus.
-#: app/src/file_types/mod.rs:463
+#: app/src/file_types/mod.rs:495
 msgctxt "Desktop entry"
 msgid "Whole-slide image viewer"
 msgstr "Visningsprogram för digitala preparat"
 
 #. Translators: a tooltip in application menus.
-#: app/src/file_types/mod.rs:465
+#: app/src/file_types/mod.rs:497
 msgctxt "Desktop entry"
 msgid "View whole-slide images with OpenSlide-powered tile rendering"
 msgstr "Visa digitala preparat (WSI) med plattbaserad rendering via OpenSlide"
 
 #. Translators: search words for application menus, separated by
 #. semicolons; keep the English ones and add your language's.
-#: app/src/file_types/mod.rs:468
+#: app/src/file_types/mod.rs:500
 msgctxt "Desktop entry"
 msgid "whole-slide;wsi;pathology;microscopy;openslide;microbiology"
 msgstr ""
@@ -851,14 +873,14 @@ msgstr ""
 
 #. Translators: eov's one-line summary in software centres (GNOME
 #. Software, KDE Discover, Flathub), next to its name. No full stop.
-#: app/src/file_types/mod.rs:480
+#: app/src/file_types/mod.rs:512
 msgctxt "AppStream"
 msgid "Fast desktop viewer for whole-slide images"
 msgstr "Snabbt skrivbordsprogram för visning av digitala preparat"
 
 #. Translators: the description of eov in software centres (GNOME
 #. Software, KDE Discover, Flathub). eov, Rust and WSI stay as they are.
-#: app/src/file_types/mod.rs:483
+#: app/src/file_types/mod.rs:515
 msgctxt "AppStream"
 msgid ""
 "eov is a desktop viewer for whole-slide images built in Rust. It fills a "
@@ -2035,7 +2057,7 @@ msgid "Save the stain target"
 msgstr "Spara färgningsmålet"
 
 #: app/src/host_ui/stain_targets.rs:141 app/src/host_ui/stain_targets.rs:166
-#: app/src/stain_target.rs:122
+#: app/src/stain_target.rs:124
 msgid "Stain target"
 msgstr "Färgningsmål"
 
@@ -2059,22 +2081,22 @@ msgstr "Den här filen kan inte vara färgningsmål"
 msgid "Could not load the stain target"
 msgstr "Färgningsmålet kunde inte läsas in"
 
-#: app/src/host_ui/stain_targets.rs:191
+#: app/src/host_ui/stain_targets.rs:192
 msgid "Normalising to \"{}\""
 msgstr "Normaliserar till ”{}”"
 
-#: app/src/host_ui/stain_targets.rs:192
+#: app/src/host_ui/stain_targets.rs:193
 msgid "Normalising to the reference H&E (Macenko)"
 msgstr "Normaliserar till referens-H&E (Macenko)"
 
-#: app/src/host_ui/stain_targets.rs:197
+#: app/src/host_ui/stain_targets.rs:198
 msgid "Could not change the stain target"
 msgstr "Färgningsmålet kunde inte ändras"
 
 #. Translators: "exports follow" means that exported images with
 #. stain normalisation on are mapped onto this appearance too; it
 #. does not mean that a list of exports comes next.
-#: app/src/host_ui/stain_targets.rs:218
+#: app/src/host_ui/stain_targets.rs:221
 msgid ""
 "Every pane with stain normalisation on maps its slide onto this appearance; "
 "exports follow."
@@ -2301,13 +2323,13 @@ msgid "The language could not be saved for the next start: {}"
 msgstr "Språket kunde inte sparas till nästa start: {}"
 
 #. Translators: the status bar's text when there is nothing to report.
-#: app/src/i18n.rs:414 app/ui/app-window.slint:90
+#: app/src/i18n.rs:414 app/ui/app-window.slint:91
 msgctxt "AppWindow"
 msgid "Ready"
 msgstr "Klar"
 
 #. Translators: a length in inches ("1.00 in").
-#: app/src/interaction/measure.rs:238 app/src/ui_update.rs:864
+#: app/src/interaction/measure.rs:238 app/src/ui_update.rs:878
 msgid "{} in"
 msgstr "{} tum"
 
@@ -2316,35 +2338,35 @@ msgstr "{} tum"
 msgid "{} in²"
 msgstr "{} tum²"
 
-#: app/src/launch.rs:277
+#: app/src/launch.rs:290
 msgid "{} is not a number"
 msgstr "{} är inget tal"
 
-#: app/src/launch.rs:278
+#: app/src/launch.rs:291
 msgid "{} is not a finite number"
 msgstr "{} är inget ändligt tal"
 
-#: app/src/launch.rs:279
+#: app/src/launch.rs:292
 msgid "{} is negative"
 msgstr "{} är negativt"
 
 #. Translators: "px" (pixels) and "um" (micrometres) are typed as
 #. they are.
-#: app/src/launch.rs:283
+#: app/src/launch.rs:296
 msgid "unknown unit {unit} in {text} (use px or um)"
 msgstr "okänd enhet {unit} i {text} (använd px eller um)"
 
-#: app/src/launch.rs:288
+#: app/src/launch.rs:301
 msgid "{text} is out of range (more than 0, at most {max})"
 msgstr "{text} ligger utanför intervallet (större än 0, högst {max})"
 
-#: app/src/launch.rs:292
+#: app/src/launch.rs:305
 msgid "links cannot open devices"
 msgstr "länkar kan inte öppna enheter"
 
 #. Translators: trusted_link_servers and config.toml are names in
 #. eov's settings file; keep them as they are.
-#: app/src/launch.rs:296
+#: app/src/launch.rs:309
 msgid ""
 "links to network folders are only followed for servers listed in "
 "trusted_link_servers in config.toml ({} is not)"
@@ -2352,73 +2374,86 @@ msgstr ""
 "länkar till nätverksmappar följs endast för servrar som anges i "
 "trusted_link_servers i config.toml ({} anges inte där)"
 
-#: app/src/launch.rs:299
+#. Translators: a link (eov://…) asked to open a slide from a
+#. server (an address such as omero://server/…), which eov does
+#. only for servers the user listed. trusted_link_servers and
+#. config.toml are names in eov's settings file; keep them as
+#. they are.
+#: app/src/launch.rs:318
+msgid ""
+"links to slides on servers are only followed for servers listed in "
+"trusted_link_servers in config.toml ({} is not)"
+msgstr ""
+"länkar till preparat på servrar följs endast för servrar som anges i "
+"trusted_link_servers i config.toml ({} anges inte där)"
+
+#: app/src/launch.rs:321
 msgid "not an eov link"
 msgstr "ingen eov-länk"
 
 #. Translators: "eov://open?path=…" is how a link looks; keep
 #. it as it is.
-#: app/src/launch.rs:304
+#: app/src/launch.rs:326
 msgid "unknown action {} (links look like eov://open?path=…)"
 msgstr "okänd åtgärd {} (länkar ser ut som eov://open?path=…)"
 
 #. Translators: about a link (eov://…) whose text is broken:
 #. "%" must be followed by two hexadecimal digits.
-#: app/src/launch.rs:311
+#: app/src/launch.rs:333
 msgid "a % is not followed by two hex digits"
 msgstr "ett % följs inte av två hexadecimala siffror"
 
-#: app/src/launch.rs:313
+#: app/src/launch.rs:335
 msgid "the path is not valid UTF-8"
 msgstr "sökvägen är inte giltig UTF-8"
 
 #. Translators: a "file URI" is a "file://…" address, as file
 #. managers pass files.
-#: app/src/launch.rs:317
+#: app/src/launch.rs:339
 msgid "not a valid file URI ({})"
 msgstr "ingen giltig fil-URI ({})"
 
-#: app/src/launch.rs:319
+#: app/src/launch.rs:341
 msgid "not a file URI"
 msgstr "ingen fil-URI"
 
-#: app/src/launch.rs:321
+#: app/src/launch.rs:343
 msgid "the file is on another computer ({})"
 msgstr "filen finns på en annan dator ({})"
 
-#: app/src/launch.rs:323
+#: app/src/launch.rs:345
 msgid "not a local file"
 msgstr "ingen lokal fil"
 
 #. Translators: "path=…" is the part of the link that names
 #. the slide; keep it as it is.
-#: app/src/launch.rs:327
+#: app/src/launch.rs:349
 msgid "the link names no slide (path=…)"
 msgstr "länken anger inget preparat (path=…)"
 
-#: app/src/launch.rs:330
+#: app/src/launch.rs:352
 msgid "the slide's path must be absolute, not {}"
 msgstr "preparatets sökväg måste vara absolut, inte {}"
 
-#: app/src/launch.rs:332
+#: app/src/launch.rs:354
 msgid "give x and y in the same unit"
 msgstr "ange x och y i samma enhet"
 
-#: app/src/launch.rs:333
+#: app/src/launch.rs:355
 msgid "the link gives only one of x and y"
 msgstr "länken anger bara en av x och y"
 
-#: app/src/launch.rs:334
+#: app/src/launch.rs:356
 msgid "no such file or folder"
 msgstr "filen eller mappen finns inte"
 
 #. Translators: about --goto and --zoom on the command line,
 #. given without a slide to open.
-#: app/src/launch.rs:338
+#: app/src/launch.rs:360
 msgid "there is no slide to show at that place"
 msgstr "det finns inget preparat att visa på den platsen"
 
-#: app/src/launch.rs:862
+#: app/src/launch.rs:903
 msgid ""
 "The slide records no pixel size, so a position in micrometres cannot be "
 "found."
@@ -2428,12 +2463,12 @@ msgstr ""
 
 #. Translators: a position (x, y) on the slide, then the
 #. slide's size.
-#: app/src/launch.rs:872
+#: app/src/launch.rs:913
 msgid "{x}, {y} is outside the slide ({width} × {height} pixels)."
 msgstr "{x}, {y} ligger utanför preparatet ({width} × {height} pixlar)."
 
 #. Translators: a magnification such as "20x" follows "at".
-#: app/src/launch.rs:880
+#: app/src/launch.rs:921
 msgid ""
 "The slide records neither its objective nor its pixel size, so it cannot be "
 "shown at {}."
@@ -2443,7 +2478,7 @@ msgstr ""
 
 #. Translators: {n} (2 or more) of the files given on the
 #. command line or handed over could not be opened.
-#: app/src/launch.rs:964
+#: app/src/launch.rs:1005
 msgid "Could not open {n} of the given files"
 msgid_plural "Could not open {n} of the given files"
 msgstr[0] "{n} av de angivna filerna kunde inte öppnas"
@@ -2452,15 +2487,15 @@ msgstr[1] "{n} av de angivna filerna kunde inte öppnas"
 #. Translators: a line of the list of files (or links)
 #. that could not be opened: the file as it was given,
 #. then why.
-#: app/src/launch.rs:974
+#: app/src/launch.rs:1015
 msgid "{file}: {reason}"
 msgstr "{file}: {reason}"
 
-#: app/src/main.rs:400
+#: app/src/main.rs:401
 msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr "GPU-renderaren är inte tillgänglig; preparaten ritas av CPU-renderaren"
 
-#: app/src/main.rs:460
+#: app/src/main.rs:461
 msgid "Unknown language"
 msgstr "Okänt språk"
 
@@ -2603,6 +2638,26 @@ msgstr ""
 #: app/src/model_store/mod.rs:1108
 msgid "the model's main file went missing from the store"
 msgstr "modellens huvudfil har försvunnit ur modellbiblioteket"
+
+#. Translators: in the Open Address dialog; after "with", the beginnings
+#. of the addresses the installed plugins open, such as "omero://".
+#: app/src/open_address.rs:32
+msgid ""
+"The address of a slide on an image server. Installed plugins open addresses "
+"that start with {}."
+msgstr ""
+"Adressen till ett preparat på en bildserver. Installerade tillägg öppnar "
+"adresser som börjar med {}."
+
+#. Translators: in the Open Address dialog, when what was typed is
+#. not an address such as omero://server/image/1.
+#: app/src/open_address.rs:51
+msgid "{} is not the address of a slide (scheme://…)"
+msgstr "{} är inte adressen till ett preparat (schema://…)"
+
+#: app/src/open_address.rs:57
+msgid "No installed plugin opens {} addresses"
+msgstr "Inget installerat tillägg öppnar {}-adresser"
 
 #: app/src/plugin_runtime/contributions.rs:74
 msgid "Hotkey '{key}' of {owner} was ignored: it is an empty key."
@@ -3412,21 +3467,21 @@ msgstr ""
 
 #. Translators: the size of the region of interest, then the position
 #. of its top-left corner on the slide.
-#: app/src/save_copy.rs:366
+#: app/src/save_copy.rs:369
 msgid "{width} × {height} px at {x}, {y}"
 msgstr "{width} × {height} px vid {x}, {y}"
 
-#: app/src/save_copy.rs:489
+#: app/src/save_copy.rs:492
 msgid "Saving {}"
 msgstr "Sparar {}"
 
-#: app/src/save_copy.rs:501
+#: app/src/save_copy.rs:504
 msgid "{done} of {n} tile"
 msgid_plural "{done} of {n} tiles"
 msgstr[0] "{done} av {n} platta"
 msgstr[1] "{done} av {n} plattor"
 
-#: app/src/save_copy.rs:592 app/src/slide_info.rs:127
+#: app/src/save_copy.rs:595 app/src/slide_info.rs:127
 msgid "{n} level"
 msgid_plural "{n} levels"
 msgstr[0] "{n} nivå"
@@ -3436,32 +3491,32 @@ msgstr[1] "{n} nivåer"
 #. macro and thumbnail images and with no properties but the
 #. pixel size, objective power and stain; text or marks
 #. inside the scanned tissue image are kept.
-#: app/src/save_copy.rs:600
+#: app/src/save_copy.rs:603
 msgid "de-identified"
 msgstr "avidentifierad"
 
 #. Translators: facts about the copy ("1024 × 768 px, 3
 #. levels, 12 MB"), then where it was saved.
-#: app/src/save_copy.rs:605
+#: app/src/save_copy.rs:608
 msgid "{facts}, saved to {path}"
 msgstr "{facts}, sparad i {path}"
 
-#: app/src/save_copy.rs:611
+#: app/src/save_copy.rs:614
 msgid "Saved {}"
 msgstr "{} har sparats"
 
-#: app/src/save_copy.rs:627
+#: app/src/save_copy.rs:630
 msgid "Copy cancelled; nothing was saved"
 msgstr "Kopieringen avbröts; inget sparades"
 
-#: app/src/save_copy.rs:630
+#: app/src/save_copy.rs:633
 msgid "Could not save {}"
 msgstr "{} kunde inte sparas"
 
 #. Translators: {n} tiles of the slide could not be read for a copy
 #. of it (the form follows {n}); {total} is the number of tiles of
 #. the copy. The copy shows the slide's background colour there.
-#: app/src/save_copy.rs:648
+#: app/src/save_copy.rs:651
 msgid ""
 "{n} tile of {total} could not be read from the slide and shows its "
 "background colour."
@@ -3476,36 +3531,36 @@ msgstr[1] ""
 "bakgrundsfärg."
 
 #. Translators: {error} says why the slide's label image was not copied.
-#: app/src/save_copy.rs:668
+#: app/src/save_copy.rs:671
 msgid "the label image was not copied: {error}"
 msgstr "etikettbilden kopierades inte: {error}"
 
 #. Translators: {error} says why the slide's macro image (a photo of
 #. the whole glass) was not copied.
-#: app/src/save_copy.rs:671
+#: app/src/save_copy.rs:674
 msgid "the macro image was not copied: {error}"
 msgstr "makrobilden kopierades inte: {error}"
 
 #. Translators: {error} says why the slide's thumbnail image was not copied.
-#: app/src/save_copy.rs:673
+#: app/src/save_copy.rs:676
 msgid "the thumbnail image was not copied: {error}"
 msgstr "miniatyrbilden kopierades inte: {error}"
 
 #. Translators: an extra image of the slide, by the name the file
 #. gives it ({name}, not translated), was not copied; {error} says why.
-#: app/src/save_copy.rs:677
+#: app/src/save_copy.rs:680
 msgid "the extra image {name} was not copied: {error}"
 msgstr "den extra bilden {name} kopierades inte: {error}"
 
 #. Translators: {error} says why the slide's colour profile
 #. was not copied.
-#: app/src/save_copy.rs:685
+#: app/src/save_copy.rs:688
 msgid "the ICC profile was not copied: {error}"
 msgstr "ICC-profilen kopierades inte: {error}"
 
 #. Translators: a file type: a TIFF file holding the slide at
 #. several resolutions.
-#: app/src/save_copy.rs:696
+#: app/src/save_copy.rs:699
 msgid "Pyramidal TIFF"
 msgstr "Pyramid-TIFF"
 
@@ -3885,11 +3940,11 @@ msgid_plural "Aligned {n} slides from landmarks"
 msgstr[0] "{n} preparat har riktats in efter landmärken"
 msgstr[1] "{n} preparat har riktats in efter landmärken"
 
-#: app/src/stain_target.rs:158
+#: app/src/stain_target.rs:160
 msgid "not a stain target: {}"
 msgstr "inget färgningsmål: {}"
 
-#: app/src/stain_target.rs:160
+#: app/src/stain_target.rs:162
 msgid "the stain target was saved by a newer eov (format {})"
 msgstr "färgningsmålet sparades av en nyare eov-version (format {})"
 
@@ -4015,19 +4070,25 @@ msgid_plural "{shown} of {n} items"
 msgstr[0] "{shown} av {n} objekt"
 msgstr[1] "{shown} av {n} objekt"
 
-#: app/src/ui_update.rs:686 app/src/ui_update.rs:747
+#: app/src/ui_update.rs:686 app/src/ui_update.rs:761
 msgid "Open Folder…"
 msgstr "Öppna mapp…"
 
-#: app/src/ui_update.rs:696
+#. Translators: a menu item that opens a slide on an image
+#. server by its address (omero://server/…), not a file.
+#: app/src/ui_update.rs:699
+msgid "Open Address…"
+msgstr "Öppna adress…"
+
+#: app/src/ui_update.rs:710
 msgid "No recent files"
 msgstr "Inga nyligen öppnade filer"
 
-#: app/src/ui_update.rs:727
+#: app/src/ui_update.rs:741
 msgid "Clear Recent Files"
 msgstr "Rensa senaste filer"
 
-#: app/src/ui_update.rs:757
+#: app/src/ui_update.rs:771
 msgid "No opened folders"
 msgstr "Inga öppnade mappar"
 
@@ -5486,119 +5547,119 @@ msgstr ""
 msgid "100% = 1 image pixel per display pixel"
 msgstr "100 % = 1 bildpixel per skärmpixel"
 
-#: app/ui/app-window.slint:159 app/ui/app-window.slint:2064
+#: app/ui/app-window.slint:160 app/ui/app-window.slint:2091
 msgctxt "AppWindow"
 msgid "Confirm"
 msgstr "Bekräfta"
 
-#: app/ui/app-window.slint:160 app/ui/app-window.slint:2000
+#: app/ui/app-window.slint:161 app/ui/app-window.slint:2027
 msgctxt "AppWindow"
 msgid "Cancel"
 msgstr "Avbryt"
 
-#: app/ui/app-window.slint:297
+#: app/ui/app-window.slint:304
 msgctxt "AppWindow"
 msgid "Distance"
 msgstr "Avstånd"
 
-#: app/ui/app-window.slint:315
+#: app/ui/app-window.slint:322
 msgctxt "AppWindow"
 msgid "A–Z"
 msgstr "A–Ö"
 
-#: app/ui/app-window.slint:867
+#: app/ui/app-window.slint:879
 msgctxt "AppWindow"
 msgid "Close"
 msgstr "Stäng"
 
-#: app/ui/app-window.slint:875
+#: app/ui/app-window.slint:887
 msgctxt "AppWindow"
 msgid "Close Others"
 msgstr "Stäng övriga"
 
-#: app/ui/app-window.slint:883
+#: app/ui/app-window.slint:895
 msgctxt "AppWindow"
 msgid "Close to the Right"
 msgstr "Stäng flikar till höger"
 
-#: app/ui/app-window.slint:891
+#: app/ui/app-window.slint:903
 msgctxt "AppWindow"
 msgid "Close All"
 msgstr "Stäng alla"
 
-#: app/ui/app-window.slint:899 app/ui/app-window.slint:1186
+#: app/ui/app-window.slint:911 app/ui/app-window.slint:1198
 msgctxt "AppWindow"
 msgid "Open Containing Folder"
 msgstr "Öppna filens plats"
 
-#: app/ui/app-window.slint:907 app/ui/app-window.slint:1194
+#: app/ui/app-window.slint:919 app/ui/app-window.slint:1206
 msgctxt "AppWindow"
 msgid "Copy Path"
 msgstr "Kopiera sökväg"
 
-#: app/ui/app-window.slint:915
+#: app/ui/app-window.slint:927
 msgctxt "AppWindow"
 msgid "Slide Information"
 msgstr "Preparatinformation"
 
-#: app/ui/app-window.slint:923
+#: app/ui/app-window.slint:935
 msgctxt "AppWindow"
 msgid "Save a Copy of the Slide…"
 msgstr "Spara en kopia av preparatet…"
 
-#: app/ui/app-window.slint:931
+#: app/ui/app-window.slint:943
 msgctxt "AppWindow"
 msgid "Split Right"
 msgstr "Dela åt höger"
 
-#: app/ui/app-window.slint:1170
+#: app/ui/app-window.slint:1182
 msgctxt "AppWindow"
 msgid "Open"
 msgstr "Öppna"
 
-#: app/ui/app-window.slint:1178
+#: app/ui/app-window.slint:1190
 msgctxt "AppWindow"
 msgid "Open in New Tab"
 msgstr "Öppna i ny flik"
 
 #. The border's colour, for assistive technology.
-#: app/ui/app-window.slint:1376
+#: app/ui/app-window.slint:1388
 msgctxt "AppWindow"
 msgid "Error"
 msgstr "Fel"
 
 #. The border's colour, for assistive technology.
-#: app/ui/app-window.slint:1376
+#: app/ui/app-window.slint:1388
 msgctxt "AppWindow"
 msgid "Warning"
 msgstr "Varning"
 
-#: app/ui/app-window.slint:1425 app/ui/app-window.slint:1444
+#: app/ui/app-window.slint:1437 app/ui/app-window.slint:1456
 msgctxt "AppWindow"
 msgid "Bilinear (Low Quality)"
 msgstr "Bilinjär (låg kvalitet)"
 
-#: app/ui/app-window.slint:1460 app/ui/app-window.slint:1479
+#: app/ui/app-window.slint:1472 app/ui/app-window.slint:1491
 msgctxt "AppWindow"
 msgid "Trilinear (Balanced)"
 msgstr "Trilinjär (balanserad)"
 
-#: app/ui/app-window.slint:1495 app/ui/app-window.slint:1514
+#: app/ui/app-window.slint:1507 app/ui/app-window.slint:1526
 msgctxt "AppWindow"
 msgid "Lanczos-3 (High Quality)"
 msgstr "Lanczos-3 (hög kvalitet)"
 
-#: app/ui/app-window.slint:1537 app/ui/app-window.slint:1556
+#: app/ui/app-window.slint:1549 app/ui/app-window.slint:1568
 msgctxt "AppWindow"
 msgid "Show Pixels Above 100%"
 msgstr "Visa pixlar över 100 %"
 
-#: app/ui/app-window.slint:1938 app/ui/app-window.slint:1968
+#: app/ui/app-window.slint:1965 app/ui/app-window.slint:1995
 msgctxt "AppWindow"
 msgid "Lanczos Filtering (CPU)"
 msgstr "Lanczos-filtrering (CPU)"
 
-#: app/ui/app-window.slint:1976
+#: app/ui/app-window.slint:2003
 msgctxt "AppWindow"
 msgid ""
 "Lanczos-3 filtering on the CPU renderer is very slow and will significantly "
@@ -5613,7 +5674,7 @@ msgstr ""
 "\n"
 "Vill du verkligen aktivera den?"
 
-#: app/ui/app-window.slint:2033 app/ui/app-window.slint:2049
+#: app/ui/app-window.slint:2060 app/ui/app-window.slint:2076
 msgctxt "AppWindow"
 msgid "Use Trilinear"
 msgstr "Använd trilinjär"
@@ -6872,6 +6933,26 @@ msgstr "Zooma in"
 msgctxt "ZoomSlider"
 msgid "Zoom out"
 msgstr "Zooma ut"
+
+#: app/ui/open-address-dialog.slint:24 app/ui/open-address-dialog.slint:51
+msgctxt "OpenAddressDialog"
+msgid "Open Address"
+msgstr "Öppna adress"
+
+#: app/ui/open-address-dialog.slint:85
+msgctxt "OpenAddressDialog"
+msgid "Address"
+msgstr "Adress"
+
+#: app/ui/open-address-dialog.slint:108 app/ui/open-address-dialog.slint:120
+msgctxt "OpenAddressDialog"
+msgid "Cancel"
+msgstr "Avbryt"
+
+#: app/ui/open-address-dialog.slint:135 app/ui/open-address-dialog.slint:147
+msgctxt "OpenAddressDialog"
+msgid "Open"
+msgstr "Öppna"
 
 #: app/ui/panes.slint:327
 msgctxt "PaneView"

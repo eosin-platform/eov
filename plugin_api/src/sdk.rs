@@ -520,7 +520,10 @@ impl Host {
         self.call(methods::FILE_PROPERTIES, &FileArgs { file_id })
     }
 
-    /// Opens a slide in a new tab.
+    /// Opens a slide in a new tab: a file, or a slide address
+    /// (`myserver://…`) whose scheme a plugin's `[[slide_formats]]`
+    /// declares (see the README's "Slide formats"). Older hosts accept
+    /// files only.
     pub fn open_file(&self, path: impl Into<String>) -> HostResult<()> {
         self.command(methods::FILE_OPEN, &OpenFileArgs { path: path.into() })
     }

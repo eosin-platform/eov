@@ -34,6 +34,7 @@ mod logging;
 mod macos_open;
 mod measurement_store;
 mod model_store;
+mod open_address;
 mod overlay;
 mod pane_ui;
 mod paths;

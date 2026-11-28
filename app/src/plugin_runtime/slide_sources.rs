@@ -7,8 +7,10 @@
 //! the host's locks held; the slide handles are `Send + Sync`. A call that
 //! panics fails, marks the plugin's slides as stopped (later reads fail at
 //! once) and is reported to the UI thread ([`take_panics`]), which
-//! quarantines the plugin. Only files are opened; URI schemes in the
-//! manifest are not offered yet.
+//! quarantines the plugin. Files are offered by extension; slide URIs
+//! (`omero://…`, see `eov_common::wsi::location`) by the schemes the
+//! formats declare, and their slides are identified by the plugin's
+//! `SlideInfo::identity`.
 
 use abi_stable::std_types::{RSliceMut, RStr};
 use eov_common::wsi::SlideBounds;
@@ -41,15 +43,6 @@ pub fn register(plugin_id: &str, name: &str, formats: &[SlideFormatSpec], source
         source: Arc::new(source),
         stopped: Arc::new(AtomicBool::new(false)),
     };
-    let schemes: Vec<String> = formats
-        .iter()
-        .flat_map(|f| f.normalized_schemes())
-        .collect();
-    if !schemes.is_empty() {
-        tracing::info!(
-            "Plugin '{plugin_id}' declares the URI schemes {schemes:?}; eov opens files only for now"
-        );
-    }
     register_opener(plugin_id, Arc::new(opener));
 }
 
@@ -104,9 +97,6 @@ impl ExternalOpener for PluginOpener {
     }
 
     fn open(&self, path: &Path) -> Result<(ExternalSlideInfo, Box<dyn ExternalSlide>), String> {
-        if self.stopped.load(Ordering::Relaxed) || is_stopped(&self.plugin_id) {
-            return Err("the plugin was stopped".into());
-        }
         let extension = path
             .extension()
             .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
@@ -117,11 +107,55 @@ impl ExternalOpener for PluginOpener {
             .find(|format| format.normalized_extensions().contains(&extension))
             .ok_or_else(|| format!("no format of the plugin reads .{extension} files"))?;
         let location = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let request = SlideOpenRequest {
+        let folder = location.parent().map(Path::to_path_buf).unwrap_or_default();
+        let (mut info, slide) = self.open_request(SlideOpenRequest {
             format_id: format.id.clone(),
             location: location.to_string_lossy().into_owned(),
             is_uri: false,
-        };
+        })?;
+        // Member files are relative to the opened file's folder.
+        info.member_files = info
+            .member_files
+            .iter()
+            .map(|member| folder.join(member))
+            .collect();
+        Ok((info, slide))
+    }
+
+    fn schemes(&self) -> Vec<String> {
+        self.formats
+            .iter()
+            .flat_map(SlideFormatSpec::normalized_schemes)
+            .collect()
+    }
+
+    fn open_uri(&self, uri: &str) -> Result<(ExternalSlideInfo, Box<dyn ExternalSlide>), String> {
+        let scheme = eov_common::wsi::location::uri_scheme_of(uri)
+            .ok_or_else(|| "not a slide URI".to_string())?;
+        let format = self
+            .formats
+            .iter()
+            .find(|format| format.normalized_schemes().contains(&scheme))
+            .ok_or_else(|| format!("no format of the plugin reads {scheme}:// slides"))?;
+        let (mut info, slide) = self.open_request(SlideOpenRequest {
+            format_id: format.id.clone(),
+            location: uri.to_string(),
+            is_uri: true,
+        })?;
+        info.member_files.clear();
+        Ok((info, slide))
+    }
+}
+
+impl PluginOpener {
+    /// Asks the plugin to open a slide and checks what it says about it.
+    fn open_request(
+        &self,
+        request: SlideOpenRequest,
+    ) -> Result<(ExternalSlideInfo, Box<dyn ExternalSlide>), String> {
+        if self.stopped.load(Ordering::Relaxed) || is_stopped(&self.plugin_id) {
+            return Err("the plugin was stopped".into());
+        }
         let json = serde_json::to_string(&request).map_err(|e| e.to_string())?;
         let slide = self
             .source
@@ -136,7 +170,7 @@ impl ExternalOpener for PluginOpener {
             .map_err(|error| format!("its description of the slide is not valid: {error}"))?;
         info.validate()?;
         Ok((
-            external_info(&info, &format.id),
+            external_info(&info, &request.format_id),
             Box::new(PluginSlide {
                 plugin_id: Arc::clone(&self.plugin_id),
                 slide,
@@ -200,6 +234,19 @@ fn external_info(info: &SlideInfo, format_id: &str) -> ExternalSlideInfo {
             .associated_images
             .iter()
             .map(|image| (image.name.clone(), image.width, image.height))
+            .collect(),
+        // An id is a key, not a document: refuse what cannot be one.
+        identity: info
+            .identity
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty() && id.len() <= 1024 && !id.chars().any(char::is_control))
+            .map(str::to_string),
+        member_files: info
+            .member_files
+            .iter()
+            .take(4096)
+            .map(std::path::PathBuf::from)
             .collect(),
     }
 }

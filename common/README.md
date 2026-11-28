@@ -259,3 +259,5 @@ or [GPLv3](https://github.com/eosin-platform/eov/blob/master/LICENSE-GPLv3), at
 your option.
 
 This crate links OpenSlide, which is licensed separately under the LGPL 2.1.
+Its Philips iSyntax reader contains code derived from libisyntax and OpenJPEG
+under the BSD 2-Clause licence (src/formats/isyntax/LICENSE-libisyntax.txt).

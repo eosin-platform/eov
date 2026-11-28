@@ -689,6 +689,20 @@ pub fn build_recent_menu_items(state: &AppState) -> Vec<ContextMenuItem> {
         enabled: true,
         separator_after: !state.recent_files.is_empty(),
     }];
+    // Slides on image servers, once a plugin opens their addresses.
+    if crate::open_address::offered() {
+        items[0].separator_after = false;
+        items.push(ContextMenuItem {
+            id: SharedString::from("open-address-dialog"),
+            // Translators: a menu item that opens a slide on an image
+            // server by its address (omero://server/…), not a file.
+            label: SharedString::from(tr!("Open Address…")),
+            icon: SharedString::new(),
+            shortcut: SharedString::new(),
+            enabled: true,
+            separator_after: !state.recent_files.is_empty(),
+        });
+    }
 
     if state.recent_files.is_empty() {
         items.push(ContextMenuItem {

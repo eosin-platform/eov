@@ -5,7 +5,9 @@
 //!   `openslide.quickhash-1`, the pyramid geometry and a format-aware hash
 //!   over every file the slide consists of, and records the dimensions and
 //!   MPP. It does not depend on the file name, so renamed or copied slides
-//!   keep their key; it changes when the image data changes.
+//!   keep their key; it changes when the image data changes. A slide opened
+//!   from a URI has no file to hash: its key comes from the id its plugin
+//!   gives the image (`SlideInfo::identity`), or from the URI.
 //! * [`compute_fingerprint`] / [`cached_sha256`] are the older per-file
 //!   hashes, kept so existing databases keyed by them keep working.
 //!   Migrate by storing both keys and looking up by
@@ -152,11 +154,17 @@ fn sampled_digest(path: &Path, chunk_count: u64, with_length: bool) -> io::Resul
 ///   same name (`Slidedat.ini`, `Index.dat`, `Data*.dat`);
 /// * Hamamatsu VMS/VMU: the index file plus the `ImageFile*`, `MapFile` and
 ///   `OptimisationFile` it references;
+/// * Olympus VSI: the `.vsi` file plus the `.ets` files of the images shown
+///   and of the associated images;
 /// * DICOM: none — a series spans many instance files and OpenSlide's
 ///   quickhash already identifies the series (its Series Instance UID), so
 ///   the identity must not depend on which instance was opened;
 /// * everything else: the file itself.
 pub fn slide_member_files(path: &Path, vendor: Option<&str>) -> io::Result<Vec<PathBuf>> {
+    if crate::wsi::location::is_uri(path) {
+        // Not a file: its reader identifies it.
+        return Ok(Vec::new());
+    }
     let extension = path
         .extension()
         .map(|ext| ext.to_string_lossy().to_ascii_lowercase());
@@ -175,6 +183,7 @@ pub fn slide_member_files(path: &Path, vendor: Option<&str>) -> io::Result<Vec<P
             }
             Ok(members)
         }
+        (Some(crate::formats::vsi::VENDOR), _) => crate::formats::vsi::member_files(path),
         (_, Some("vms" | "vmu")) => {
             let mut members = vec![path.to_path_buf()];
             let dir = path.parent().unwrap_or(Path::new("."));
@@ -255,7 +264,13 @@ impl SlideIdentity {
     /// member file, so call it off the UI thread.
     pub fn compute(wsi: &WsiFile) -> io::Result<Self> {
         let props = wsi.real_properties();
-        let member_paths = slide_member_files(&props.path, props.vendor.as_deref())?;
+        if let Some(identity) = wsi.remote_identity() {
+            return Ok(Self::remote(wsi, &identity));
+        }
+        let member_paths = match wsi.member_files() {
+            Some(members) => members,
+            None => slide_member_files(&props.path, props.vendor.as_deref())?,
+        };
         let members = member_paths
             .iter()
             .map(|path| {
@@ -306,6 +321,29 @@ impl SlideIdentity {
             series_uid,
             key,
         })
+    }
+
+    /// The identity of a slide opened from a URI: its reader's stable id
+    /// of the image (or the URI), with no file to hash. The key depends on
+    /// that id alone, so it survives a server re-tiling the image.
+    fn remote(wsi: &WsiFile, identity: &str) -> Self {
+        let props = wsi.real_properties();
+        let mut hasher = Sha256::new();
+        hasher.update(format!("version={SLIDE_IDENTITY_VERSION}\nremote={identity}\n").as_bytes());
+        let digest = hex_digest(&hasher.finalize().into());
+        Self {
+            quickhash1: None,
+            content_hash: digest.clone(),
+            members: Vec::new(),
+            width: props.width,
+            height: props.height,
+            level_count: props.levels.len() as u32,
+            mpp_x: props.mpp_x,
+            mpp_y: props.mpp_y,
+            vendor: props.vendor.clone(),
+            series_uid: None,
+            key: format!("{SLIDE_IDENTITY_VERSION}:{digest}"),
+        }
     }
 
     /// The identity as a stable string, e.g. `eov-slide-1:3f2a…`: the key

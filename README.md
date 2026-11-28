@@ -147,7 +147,7 @@ Current capabilities include:
 - Real-time image adjustments: sharpness (unsharp mask), gamma, brightness, and contrast sliders applied via convolution + per-channel LUT (CPU) or per-pixel shader (GPU).
 - Stain normalization: Macenko (SVD/PCA angular-percentile) and Vahadane (sparse non-negative dictionary learning) methods, both running on CPU and GPU backends with matched output.
 - Color deconvolution: separate and visualize individual H&E stain channels with per-channel intensity control and channel isolation, on both CPU and GPU.
-- Multichannel fluorescence and multiplex OME-TIFF: the channels are composited with a colour, display window and gamma each, set in the Channels panel and kept per slide, and Z-stacks are stepped through plane by plane (see [OME-TIFF, fluorescence and multiplex](#ome-tiff-fluorescence-and-multiplex)).
+- Multichannel fluorescence and multiplex OME-TIFF: the channels are composited with a colour, display window and gamma each, set in the Channels panel and kept per slide, and Z-stacks are stepped through plane by plane (see [OME-TIFF, fluorescence and multiplex](#ome-tiff-fluorescence-and-multiplex) and [Formats eov reads itself](#formats-eov-reads-itself)).
 - A calibrated scale bar with automatic unit selection (µm, mm, inches) when microns-per-pixel metadata is available, and a pixel size you can set for slides that lack one (Slide Information, kept per slide).
 - A minimap thumbnail with viewport navigation and a zoom slider.
 - Slide Information (I): the label and macro images (with a privacy toggle to hide the label), and every property, searchable and copyable.
@@ -301,7 +301,7 @@ How it decides: a low-resolution pass classifies each pixel as glass, tissue (by
 
 ## Supported Formats
 
-eov opens slides through [OpenSlide](https://openslide.org/), so it opens the formats OpenSlide supports on the host system, and it reads OME-TIFF itself (see below). The application explicitly offers these common extensions in the file picker:
+eov opens slides through [OpenSlide](https://openslide.org/), so it opens the formats OpenSlide supports on the host system, and it reads OME-TIFF and several other formats itself (see below). The application explicitly offers these common extensions in the file picker:
 
 - `.svs`
 - `.tif`
@@ -315,10 +315,11 @@ eov opens slides through [OpenSlide](https://openslide.org/), so it opens the fo
 - `.svslide`
 - `.bif`
 - `.czi`
+- `.vsi`, `.lif`, `.isyntax` (read by eov itself, see below)
 - `.btf`, `.tf2`, `.tf8` (BigTIFF, as in `.ome.btf`)
 - `.qptiff` (Akoya; read by eov itself, see below)
 
-If OpenSlide can open the file, eov should be able to load it. File managers offer eov for these formats once it is registered with the operating system (see [File associations](#file-associations)). Plugins can add formats eov does not read itself (Philips iSyntax or Olympus VSI readers, for example): their extensions then appear in the file picker and the series bar, and the plugin opens those slides in the window and in the commands that read slides (`eov batch`, `eov dataset patches`, `eov qc`, `eov convert`, `eov probe`; see [Slide formats](plugin_api/README.md#slide-formats)). eov's own readers keep the formats they read.
+If OpenSlide can open the file, eov should be able to load it. File managers offer eov for these formats once it is registered with the operating system (see [File associations](#file-associations)). Plugins can add formats eov does not read itself, and slides on image servers: their extensions then appear in the file picker and the series bar, and the plugin opens those slides, files and [addresses](#opening-slides) alike, in the window and in the commands that read slides (`eov batch`, `eov dataset patches`, `eov qc`, `eov convert`, `eov probe`; see [Slide formats](plugin_api/README.md#slide-formats)). eov's own readers keep the formats they read.
 
 ### OME-TIFF, fluorescence and multiplex
 
@@ -340,6 +341,17 @@ Multichannel slides are shown as a composite: each visible channel adds its colo
 - Auto contrast, Show all, and Reset to the slide's defaults.
 
 The settings are kept per slide, keyed by its identity, and come back when it opens again. The view, the minimap, copies and exports, and plugins all see the composite; plugins also get the channel names. `eov probe` lists the channels with their colours and windows. Dataset extraction uses the display of a slide that is open in eov and the defaults for other slides; batch runs use the defaults.
+
+### Formats eov reads itself
+
+Besides OME-TIFF and QPTIFF, eov has its own readers for formats that OpenSlide does not read, or reads only in part. They behave like every other slide: fluorescence channels have the Channels panel, Z-stacks the focal-plane keys and time series the time-point keys, and the window, exports, `eov batch`, `eov qc`, `eov convert` and `eov probe` all read them. A file that uses something eov cannot decode (a compression, a pixel type, a layout) is refused when it opens, with the reason.
+
+- **Olympus and Evident VSI** (cellSens): the `.vsi` file and its `_<name>_` folder, which must stay next to it. Brightfield RGB, and fluorescence with 8-, 16- or 32-bit integer or floating-point channels (with names, colours and wavelengths); the pyramid; Z-stacks, opening on the plane nearest 0 µm, and time points; the pixel size, objective and scan date; the label and the overview (as the macro image). Tiles may be uncompressed, JPEG, JPEG 2000, PNG or BMP. Several scanned areas that fit together are shown as one slide, placed by their stage positions (approximate in fluorescence), and any other images are listed in Slide Information as `vsi.other-images`.
+- **Leica LIF** (Leica Application Suite X): the largest image of the file (the others are listed in Slide Information as `lif.image[…]`), with 8- to 32-bit integer or floating-point channels, or colour-camera RGB; Z-stacks, time series, and tile scans placed by their stage positions (tiles are not registered, so overlaps can show seams). LIF files hold no pyramid: eov computes the coarser levels from the raw samples.
+- **Zeiss CZI fluorescence**: grey channels (integer and floating point), shown with their names, colours and wavelengths, in mosaics and several scenes placed at their positions, with the pyramid, Z-stacks and time series. Image data may be uncompressed, or compressed with Zstandard, LZW, JPEG or JPEG XR, as slide scanners write it; the pixel size, objective, scan date, label and preview images are read too. Colour CZIs open through OpenSlide where it can (and through eov's reader where it cannot).
+- **Philips iSyntax** (version 1): the whole pyramid, the pixel size, the scanner's metadata (`philips.*` properties), the ICC profile, and the label and macro images. iSyntax 2 is not read.
+- **DICOM** whole-slide images OpenSlide refuses: series with several focal planes, in one instance or one instance per plane, shown like any Z-stack (opening on the plane at Z offset 0, else the middle one); sparse tilings off the tile grid; and concatenations. Frames may be uncompressed, JPEG or JPEG 2000 (8-bit RGB or grey). Series with one focal plane stay with OpenSlide.
+- **Hamamatsu NDPI and VMS Z-stacks**: OpenSlide shows one focal plane of these slides; eov decodes the other planes, and the HUD's Z stepper and the focal-plane keys step through them.
 
 ## CLI
 
@@ -419,7 +431,7 @@ eov --language pt-BR                              # Portuguese (Brazil)
 
 ### Opening slides
 
-**Tabs and panes.** Every file on the command line opens as a tab of the current pane, in the order given; the first one is selected and the others open behind it. `--pane FILES` opens another pane side by side, and can be repeated. An argument that exists on disk is always taken as it is, so names with commas (`"Case 12, H&E.svs"`) work; an argument that does not exist but contains commas is a list of files, as in eov < 1.0 (`eov a.svs,b.svs`, `--pane c.svs,d.svs`). A folder opens in the series bar with its first slide. `file://` URIs, which file managers pass, are decoded, and paths that are not valid UTF-8 work. Files that cannot be opened (missing, unreadable, not a slide) are reported in the window, and everything else still opens.
+**Tabs and panes.** Every file on the command line opens as a tab of the current pane, in the order given; the first one is selected and the others open behind it. `--pane FILES` opens another pane side by side, and can be repeated. An argument that exists on disk is always taken as it is, so names with commas (`"Case 12, H&E.svs"`) work; an argument that does not exist but contains commas is a list of files, as in eov < 1.0 (`eov a.svs,b.svs`, `--pane c.svs,d.svs`). A folder opens in the series bar with its first slide. `file://` URIs, which file managers pass, are decoded, and paths that are not valid UTF-8 work. Other addresses (`omero://server/image/1`) are slides on image servers, opened by the installed plugin that reads their scheme (see [Slide formats](plugin_api/README.md#slide-formats)); **Open Address…** in the toolbar's open menu takes one, once such a plugin is installed. Files that cannot be opened (missing, unreadable, not a slide) are reported in the window, and everything else still opens.
 
 **Deep links.** `--goto X,Y` centres the first slide on a point given in level-0 pixels (`--goto 1200,800`, OpenSlide's coordinates) or in micrometres from the slide's top-left corner (`--goto 300um,200um`, which needs the slide's pixel size). `--zoom` takes an objective-equivalent magnification (`20x`; from the slide's objective, or about 10 µm ÷ pixel size), screen pixels per slide pixel (`0.5`; `1` or `1:1` is full resolution) or `fit`. If the slide is already open, its view moves there. When a slide lacks what a position or magnification needs, eov says so in the window and opens it as usual.
 
@@ -431,7 +443,7 @@ eov://open?path=%2Fslides%2FS12-3456%20A1.svs&x=300um&y=200um&zoom=20x
 eov://open?path=C%3A%5Cslides%5CS12-3456%20A1.svs&x=14000&y=9000&zoom=10x
 ```
 
-Percent-encode the path (in a spreadsheet, `=HYPERLINK("eov://open?path=" & ENCODEURL(A2) & "&x=" & B2 & "&y=" & C2 & "&zoom=20x", "Open")`); `+` means a space. `x` and `y` take the values of `--goto`, `zoom` those of `--zoom`, and both are optional; unknown parameters are ignored. Clicking a link starts eov, or hands the link to the eov that runs. On Windows, a link to a network path (`\\server\share\...`) is only followed if the server is listed in `trusted_link_servers` in `config.toml`: merely looking at such a path makes Windows sign in to that server with your credentials, which a link on a web page could abuse. Mapped drive letters need no setting.
+Percent-encode the path (in a spreadsheet, `=HYPERLINK("eov://open?path=" & ENCODEURL(A2) & "&x=" & B2 & "&y=" & C2 & "&zoom=20x", "Open")`); `+` means a space. `x` and `y` take the values of `--goto`, `zoom` those of `--zoom`, and both are optional; unknown parameters are ignored. Clicking a link starts eov, or hands the link to the eov that runs. On Windows, a link to a network path (`\\server\share\...`) is only followed if the server is listed in `trusted_link_servers` in `config.toml`: merely looking at such a path makes Windows sign in to that server with your credentials, which a link on a web page could abuse. Mapped drive letters need no setting. A link may also name a slide on an image server that a plugin reads (`path=omero%3A%2F%2Fserver%2Fimage%2F1`, see [Slide formats](plugin_api/README.md#slide-formats)); eov follows it only if the server is listed in `trusted_link_servers`, on every system, so that a link on a web page cannot make a plugin connect anywhere.
 
 **Single instance.** While eov runs, `eov FILES` (from a terminal, a file manager or a link) hands the files to it: they open as tabs, the window comes to the front (on Wayland, which lets no program raise itself, it asks for attention instead) and the second eov exits. `eov` without files just brings the running one forward. Options that configure the viewer itself (`--cpu`, `--gpu`, `--backend`, `--filtering-mode`, `--debug`, `--log-level`, `--cache-size`, `--max-tiles`, `--window-*`, `--viewport-lock`, `--safe-mode`, `--language`) start a separate eov, as do `--new-instance` and `single_instance = false` in `config.toml`; subcommands never hand anything over. Such an eov still takes the endpoint described below when no other eov holds it: it serves [scripts](#scripting), and files handed over by later launches open in it. eovs with a different home, configuration file or plugin folder (`EOV_HOME`, `--config`, `--plugin-dir`) run separately.
 
@@ -689,7 +701,7 @@ with Client() as eov:
 
 - **Local only.** Scripts use the endpoint of [single instance](#opening-slides): a Unix-domain socket in a folder only you can open (Linux, macOS), or a port on 127.0.0.1 (Windows, and where the socket's path would be too long). Nothing listens on the network.
 - **The secret.** At start-up eov writes a random 256-bit secret to the endpoint's `.info` file, which only you can read. A script proves it knows the secret, and eov proves it too (HMAC-SHA256 over fresh challenges), before any call: a program that cannot read the file cannot call eov, and a program that took over the port learns nothing. `eov call` and the Python client read the file themselves.
-- **No special trust.** Scripts can do what you can do in eov, nothing more. Paths must be absolute, and follow the rules of `eov://` links: on Windows, network paths (`\\server\...`) only for servers in `trusted_link_servers`. Slides must be regular files (never a device or a pipe). `export.view` writes a new file in an existing folder and replaces a file only when asked. Edits go through the same code as the tools: Ctrl+Z undoes them, they are kept for the slide, and plugins hear of them.
+- **No special trust.** Scripts can do what you can do in eov, nothing more. Paths must be absolute, and follow the rules of `eov://` links: on Windows, network paths (`\\server\...`) only for servers in `trusted_link_servers`, and slide addresses that plugins read (`omero://server/…`) only for servers listed there. Slides must be regular files (never a device or a pipe). `export.view` writes a new file in an existing folder and replaces a file only when asked. Edits go through the same code as the tools: Ctrl+Z undoes them, they are kept for the slide, and plugins hear of them.
 - **Bounded.** A call is at most 1 MiB and an answer at most 64 MiB; a region at most 16384 pixels wide or high and 8 Mi pixels in all (4096 × 2048); exports at most 65535 pixels per side, 2400 DPI and a gigapixel. At most 4 pixel-heavy calls (`region.read`, `quantify`, `export.view`) run at once, at most 16 scripts are connected at once (the next one is answered `busy`; other eovs handing files over always find a place), and eov hangs up on a connection that stays silent for two minutes (the Python client reconnects). Slide reads, quantifications and exports run on the connection's own thread, never on the window's.
 - **Off switch.** `scripting = false` in `config.toml` refuses every call (error kind `disabled`); with `single_instance = false` as well, eov does not listen at all.
 
@@ -960,7 +972,7 @@ remember_recent_files = true
 restore_session = true
 single_instance = true         # false: every launch starts its own eov
 scripting = true               # false: refuse every call from scripts (see Scripting)
-trusted_link_servers = ["slides01", "pacs.example.org"]   # Windows: network paths eov:// links and scripts may open
+trusted_link_servers = ["slides01", "pacs.example.org"]   # servers whose network paths (Windows) and slide addresses (omero://…) eov:// links and scripts may open
 series_case_pattern = '^(S\d{2}-\d+)'   # the series bar's Case order: the first group is the case
 
 [shortcuts]                    # see Keyboard Shortcuts

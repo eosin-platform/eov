@@ -44,6 +44,7 @@
 
 pub mod external;
 pub(crate) mod health;
+pub mod location;
 pub(crate) mod metadata;
 mod openslide_source;
 pub(crate) mod pixels;
@@ -394,8 +395,14 @@ impl WsiFile {
     }
 
     /// Opens a slide with explicit [`OpenOptions`].
+    ///
+    /// `path` may be a slide URI (`omero://server/image/1`, see
+    /// [`location`]): the plugin that declares its scheme opens it.
     pub fn open_with<P: AsRef<Path>>(path: P, options: &OpenOptions) -> Result<Self> {
         let path = path.as_ref();
+        if let Some(scheme) = location::uri_scheme(path) {
+            return Self::open_uri(path, &scheme, options);
+        }
         if !path.exists() {
             return Err(registry::not_found(path));
         }
@@ -469,6 +476,69 @@ impl WsiFile {
             tile_size: DEFAULT_TILE_SIZE,
             pin: None,
         })
+    }
+
+    /// Opens the slide URI `path` (scheme `scheme`) through its plugin,
+    /// sharing an open handle of the same URI.
+    fn open_uri(path: &Path, scheme: &str, options: &OpenOptions) -> Result<Self> {
+        let stamp = registry::FileStamp::remote();
+        let canonical_path = path.to_path_buf();
+        if options.share
+            && let Some(shared) = registry::find_shared(&canonical_path, &stamp)
+        {
+            return Ok(Self {
+                shared,
+                view: None,
+                tile_size: DEFAULT_TILE_SIZE,
+                pin: None,
+            });
+        }
+        // URIs can carry identifiers too: the address only at debug.
+        info!("Opening a {scheme}:// slide");
+        debug!("Opening slide {}", location::redacted(path));
+        let uri = path.to_str().unwrap_or_default();
+        let source::Opened {
+            source,
+            properties,
+            property_map,
+            associated_images,
+        } = source::open_uri(path, uri, scheme)?;
+        let shared = Arc::new(SharedSlide {
+            source,
+            canonical_path,
+            stamp,
+            shareable: options.share,
+            properties,
+            property_map,
+            associated_images,
+            icc_profile: parking_lot::Mutex::new(None),
+            synthetic_view: OnceLock::new(),
+            identity: OnceLock::new(),
+        });
+        Ok(Self {
+            shared: registry::register(shared),
+            view: None,
+            tile_size: DEFAULT_TILE_SIZE,
+            pin: None,
+        })
+    }
+
+    /// Whether the slide was opened from a URI rather than a file.
+    pub fn is_remote(&self) -> bool {
+        location::is_uri(&self.shared.properties.path)
+    }
+
+    /// For a slide opened from a URI, the key its annotations and results
+    /// are kept under (the plugin's id of the image, or the URI); `None`
+    /// for files.
+    pub fn remote_identity(&self) -> Option<String> {
+        self.shared.source.remote_identity()
+    }
+
+    /// The files the slide consists of, when its reader lists them;
+    /// `None` leaves them to [`crate::file_id::slide_member_files`].
+    pub fn member_files(&self) -> Option<Vec<PathBuf>> {
+        self.shared.source.member_files()
     }
 
     /// Returns a handle to the same slide, re-validating the file: if it is

@@ -168,8 +168,7 @@ pub(crate) enum HandOffError {
     /// A path the file manager cannot be given.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     NotAbsolute(PathBuf),
-    /// The file has no folder to open.
-    #[cfg_attr(any(target_os = "windows", target_os = "macos"), allow(dead_code))]
+    /// The file has no folder to open (or the slide is on a server).
     NoParent(PathBuf),
     /// The system's words: a program that could not start.
     System(String),
@@ -247,6 +246,10 @@ pub(crate) fn open_blocking(target: &Path) -> Result<(), HandOffError> {
 
 /// Shows `path` selected in the file manager. Blocking.
 pub(crate) fn reveal_blocking(path: &Path) -> Result<(), HandOffError> {
+    if eov_common::wsi::location::is_uri(path) {
+        // A slide on a server is in no folder.
+        return Err(HandOffError::NoParent(path.to_path_buf()));
+    }
     if !path.exists() {
         return Err(HandOffError::Missing(path.to_path_buf()));
     }

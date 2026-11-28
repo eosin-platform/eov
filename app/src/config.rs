@@ -433,7 +433,8 @@ pub fn load_scripting() -> bool {
     .unwrap_or(true)
 }
 
-/// Servers whose network folders `eov://` links may open on Windows
+/// Servers whose network folders `eov://` links may open on Windows, and
+/// whose slide URIs (`omero://server/…`) links and scripts may open
 /// (`trusted_link_servers`, none by default; see
 /// [`crate::launch::link_path_refusal`]).
 pub fn load_trusted_link_servers() -> Vec<String> {

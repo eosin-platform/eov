@@ -970,6 +970,46 @@ pub fn setup_callbacks(
 
     {
         let state_handle = Arc::clone(&state);
+        let tile_cache = Arc::clone(&tile_cache);
+        let render_timer = Rc::clone(&render_timer);
+        let ui_weak = ui_weak.clone();
+
+        ui.on_open_address_accepted(move |text| {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            if text.trim().is_empty() {
+                return;
+            }
+            match crate::open_address::checked(&text) {
+                Ok(path) => {
+                    ui.set_open_address_visible(false);
+                    open_path_with_series(
+                        &ui,
+                        &state_handle,
+                        &tile_cache,
+                        &render_timer,
+                        path,
+                        crate::file_ops::OpenFileMode::ReuseExistingTab,
+                    );
+                }
+                // Said where the address is typed, so it can be corrected.
+                Err(reason) => ui.set_open_address_hint(reason.into()),
+            }
+        });
+    }
+
+    {
+        let ui_weak = ui_weak.clone();
+        ui.on_open_address_cancelled(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_open_address_visible(false);
+            }
+        });
+    }
+
+    {
+        let state_handle = Arc::clone(&state);
         let ui_weak = ui_weak.clone();
 
         ui.on_open_recent_menu_requested(move |x, y| {
@@ -1112,6 +1152,10 @@ pub fn setup_callbacks(
                 if let Some(folder) = FileDialog::new().pick_folder() {
                     open_folder_as_series(&ui, &state_handle, folder);
                 }
+                return;
+            }
+            if command == "open-address-dialog" {
+                crate::open_address::show(&ui);
                 return;
             }
 

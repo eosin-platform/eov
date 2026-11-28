@@ -12,6 +12,10 @@
 //!   split by the same rule.
 //! - `file://` URIs, which file managers pass, are decoded; non-UTF-8 paths
 //!   are kept as they are.
+//! - Other URIs (`omero://server/image/1`) are slide URIs, opened by the
+//!   plugin that declares their scheme (see `eov_common::wsi::location`).
+//!   A link (or a script) opens one only when its host is listed in
+//!   `trusted_link_servers`, as for network folders on Windows.
 //! - `--goto X,Y` (level-0 pixels, or micrometres with `um`) and `--zoom`
 //!   (`20x`, a factor such as `0.5`, or `fit`) set the view of the first
 //!   slide. An `eov://open?path=…&x=…&y=…&zoom=…` link carries its own.
@@ -22,6 +26,7 @@ use crate::AppWindow;
 use crate::state::{AppState, PaneId};
 use crate::ui_update::localized_number;
 use eov_common::TileCache;
+use eov_common::wsi::location;
 use eov_plugin_api::i18n::{isolate, tr};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -201,6 +206,9 @@ pub(crate) enum InputError {
     /// `trusted_link_servers` (Windows).
     #[cfg_attr(not(windows), allow(dead_code))]
     UntrustedServer(String),
+    /// A link to a slide URI whose host (or the URI, when it names none) is
+    /// not listed in `trusted_link_servers`.
+    UntrustedUriServer(String),
     NotAnEovLink,
     /// A link's action, quoted, that is not `open`.
     UnknownAction(String),
@@ -245,6 +253,11 @@ impl std::fmt::Display for InputError {
             InputError::UntrustedServer(server) => write!(
                 f,
                 "links to network folders are only followed for servers listed in \
+                 trusted_link_servers in config.toml ({server} is not)"
+            ),
+            InputError::UntrustedUriServer(server) => write!(
+                f,
+                "links to slides on servers are only followed for servers listed in \
                  trusted_link_servers in config.toml ({server} is not)"
             ),
             InputError::NotAnEovLink => f.write_str("not an eov link"),
@@ -294,6 +307,15 @@ impl InputError {
             // eov's settings file; keep them as they are.
             InputError::UntrustedServer(server) => tr!(
                 "links to network folders are only followed for servers listed in trusted_link_servers in config.toml ({} is not)",
+                isolate(server)
+            ),
+            // Translators: a link (eov://…) asked to open a slide from a
+            // server (an address such as omero://server/…), which eov does
+            // only for servers the user listed. trusted_link_servers and
+            // config.toml are names in eov's settings file; keep them as
+            // they are.
+            InputError::UntrustedUriServer(server) => tr!(
+                "links to slides on servers are only followed for servers listed in trusted_link_servers in config.toml ({} is not)",
                 isolate(server)
             ),
             InputError::NotAnEovLink => tr!("not an eov link"),
@@ -530,7 +552,7 @@ pub(crate) fn parse_link(text: &str) -> Result<(PathBuf, ViewRequest), InputErro
         }
     }
     let path = path.ok_or(InputError::NoLinkPath)?;
-    if !path.is_absolute() {
+    if !path.is_absolute() && !location::is_uri(&path) {
         return Err(InputError::RelativeLinkPath(path.display().to_string()));
     }
     let center = match (x, y) {
@@ -558,8 +580,22 @@ pub(crate) fn link_path_refusal(path: &Path, trusted_servers: &[String]) -> Opti
 }
 
 /// [`link_path_refusal`], for the window.
-#[cfg_attr(not(windows), allow(unused_variables))]
 fn link_refusal(path: &Path, trusted_servers: &[String]) -> Option<InputError> {
+    if location::is_uri(path) {
+        // A slide on a server: only servers the user trusts, so that a link
+        // on a web page cannot make a plugin connect anywhere.
+        return match location::uri_host(path) {
+            Some(host)
+                if trusted_servers
+                    .iter()
+                    .any(|trusted| trusted.eq_ignore_ascii_case(&host)) =>
+            {
+                None
+            }
+            Some(host) => Some(InputError::UntrustedUriServer(host)),
+            None => Some(InputError::UntrustedUriServer(location::redacted(path))),
+        };
+    }
     #[cfg(windows)]
     {
         use std::path::{Component, Prefix};
@@ -645,6 +681,11 @@ fn classify(
                 Ok(path) => classified.paths.push(path),
                 Err(reason) => problems.push(Problem::new(shown, reason)),
             }
+            return classified;
+        }
+        // A slide URI, for the plugin that declares its scheme.
+        if location::uri_scheme_of(text).is_some() {
+            classified.paths.push(PathBuf::from(text));
             return classified;
         }
     }
@@ -1329,6 +1370,65 @@ mod tests {
         );
         assert_eq!(request.problems.len(), 1);
         assert!(request.problems[0].reason.contains("otherhost"));
+    }
+
+    #[test]
+    fn slide_addresses_are_kept_for_their_plugins() {
+        let disk = Disk::new(&[]);
+        let request = request(
+            &disk,
+            &["omero://server.example/webclient/?show=image-12", "C:"],
+            &["DICOMweb+HTTPS://pacs/studies/1.2.3"],
+            ViewRequest::default(),
+        );
+        assert_eq!(
+            request.tabs,
+            [PathBuf::from(
+                "omero://server.example/webclient/?show=image-12"
+            )]
+        );
+        assert_eq!(
+            request.panes,
+            [vec![PathBuf::from("DICOMweb+HTTPS://pacs/studies/1.2.3")]]
+        );
+        assert_eq!(request.problems.len(), 1, "C: is no address");
+    }
+
+    #[test]
+    fn links_open_slide_addresses_only_on_trusted_servers() {
+        let link =
+            "eov://open?path=omero%3A%2F%2Fme%3Asecret%40Server.Example%2Fimage%2F7&x=10&y=20";
+        let (path, view) = parse_link(link).unwrap();
+        assert_eq!(path, Path::new("omero://me:secret@Server.Example/image/7"));
+        assert!(view.center.is_some());
+        let refused = link_path_refusal(&path, &[]).unwrap();
+        assert!(refused.contains("server.example"), "{refused}");
+        assert!(!refused.contains("secret"), "{refused}");
+        assert_eq!(link_path_refusal(&path, &["SERVER.example".into()]), None);
+        // Without a host, the (redacted) address is what is not trusted.
+        assert!(link_path_refusal(Path::new("omero:///image/7"), &["".into()]).is_some());
+        // Through the command line, the same link is a problem until the
+        // server is trusted.
+        let disk = Disk::new(&[]);
+        let refused = request_from_arguments(
+            &os(&[link]),
+            &[],
+            ViewRequest::default(),
+            &cwd(),
+            &disk.lookup(),
+            &[],
+        );
+        assert!(refused.tabs.is_empty());
+        assert_eq!(refused.problems.len(), 1);
+        let trusted = request_from_arguments(
+            &os(&[link]),
+            &[],
+            ViewRequest::default(),
+            &cwd(),
+            &disk.lookup(),
+            &["server.example".into()],
+        );
+        assert_eq!(trusted.tabs, [path]);
     }
 
     #[cfg(windows)]

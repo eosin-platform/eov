@@ -49,7 +49,7 @@ eov slide.svs --goto 300um,200um --zoom 20x
 eov 'eov://open?path=%2Fslides%2Fslide.svs&x=300um&y=200um&zoom=20x'
 ```
 
-An argument that exists is taken as it is, commas included; one that does not but contains commas is a list of files (`a.svs,b.svs`). `file://` URIs are decoded. Files that cannot be opened are reported in the window, and the rest still opens. While eov runs, `eov FILES` hands the files to it, which opens them as tabs and comes to the front, instead of starting a second eov; `--new-instance`, `single_instance = false` in the config and options such as `--cpu` or `--debug` start a separate one. `eov://open?path=…&x=…&y=…&zoom=…` links (percent-encoded path) work like `--goto` and `--zoom`; on Windows, links to network paths are only followed for servers listed in `trusted_link_servers`.
+An argument that exists is taken as it is, commas included; one that does not but contains commas is a list of files (`a.svs,b.svs`). `file://` URIs are decoded; other addresses (`omero://server/image/1`) are slides on servers, opened by the plugin that declares their scheme. Files that cannot be opened are reported in the window, and the rest still opens. While eov runs, `eov FILES` hands the files to it, which opens them as tabs and comes to the front, instead of starting a second eov; `--new-instance`, `single_instance = false` in the config and options such as `--cpu` or `--debug` start a separate one. `eov://open?path=…&x=…&y=…&zoom=…` links (percent-encoded path) work like `--goto` and `--zoom`; on Windows, links to network paths are only followed for servers listed in `trusted_link_servers`, and on every system links to slide addresses too.
 
 `eov register-file-types` makes the file manager offer eov for slide files and use it for `eov://` links, for the current user: the registry on Windows, `~/.local/share` on Linux (for a `cargo install` or the AppImage). `eov unregister-file-types` undoes it. The macOS app and the Flatpak declare their file types themselves.
 
@@ -136,7 +136,7 @@ render_backend = "gpu"
 filtering_mode = "trilinear"
 single_instance = true                  # false: every launch starts its own eov
 scripting = true                        # false: refuse every call from scripts
-trusted_link_servers = ["slides01"]     # Windows: network paths eov:// links may open
+trusted_link_servers = ["slides01"]     # network paths (Windows) and slide addresses eov:// links may open
 ```
 
 Native plugins are discovered from `~/.eov/plugins/` by default. The `--plugin-dir` option can point to another directory. The [annotations plugin](https://github.com/eosin-platform/eov-annotations-plugin) adds point and polygon annotations, while the [gamepad plugin](https://github.com/eosin-platform/eov-gamepad-plugin) adds controller support. Manage them with `eov plugin` (install, update, remove, disable, enable, lock and sync); packages are `.eop` files (tar, optionally zstd-compressed) that eov extracts into a content-addressed cache.

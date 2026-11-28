@@ -141,8 +141,19 @@ impl HostApi {
             methods::FILE_OPEN => {
                 let args: OpenFileArgs = parse(args)?;
                 let path = PathBuf::from(&args.path);
-                if !path.exists() {
-                    return Err(FfiError::failed(format!("{} does not exist", args.path)));
+                match eov_common::wsi::location::uri_scheme(&path) {
+                    // A slide URI: a plugin must read its scheme.
+                    Some(scheme) => {
+                        if !eov_common::wsi::external::external_schemes().contains(&scheme) {
+                            return Err(FfiError::failed(format!(
+                                "no plugin opens {scheme}:// slides"
+                            )));
+                        }
+                    }
+                    None if !path.exists() => {
+                        return Err(FfiError::failed(format!("{} does not exist", args.path)));
+                    }
+                    None => {}
                 }
                 self.push(Command::OpenFile(path));
                 null

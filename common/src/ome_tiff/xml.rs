@@ -532,6 +532,23 @@ mod tests {
   </Image>
 </OME>"#;
 
+    /// The XML comes from a file: elements nested thousands deep must not
+    /// overflow the stack of the (small) thread that opens it.
+    #[test]
+    fn deeply_nested_documents_do_not_overflow_the_stack() {
+        let depth = 100_000;
+        let text = format!("<OME>{}{}</OME>", "<a>".repeat(depth), "</a>".repeat(depth));
+        std::thread::Builder::new()
+            .stack_size(1024 * 1024)
+            .spawn(move || {
+                // Accepted or refused, but not aborted.
+                let _ = parse(&text);
+            })
+            .unwrap()
+            .join()
+            .expect("no stack overflow");
+    }
+
     #[test]
     fn parses_images_channels_sizes_and_objectives() {
         assert!(looks_like_ome(SAMPLE));

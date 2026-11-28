@@ -29,7 +29,7 @@ msgstr ""
 msgid "only software graphics adapters were found ({})"
 msgstr "ソフトウェアのグラフィックスアダプターしか見つかりませんでした（{}）"
 
-#: app/src/backend.rs:224 app/src/win_console.rs:292
+#: app/src/backend.rs:233 app/src/win_console.rs:292
 msgid "eov could not start"
 msgstr "eov を起動できませんでした"
 
@@ -97,11 +97,11 @@ msgstr "スキャン時の色（カラーマネジメント無効）"
 
 #. Translators: the status line when a slide that is open already is
 #. shown again (its tab is brought to the front).
-#: app/src/callbacks.rs:650 app/src/file_ops.rs:607 app/src/file_ops.rs:1094
+#: app/src/callbacks.rs:650 app/src/file_ops.rs:611 app/src/file_ops.rs:1096
 msgid "Switched to {}"
 msgstr "{} に切り替えました"
 
-#: app/src/callbacks.rs:688 app/src/file_ops.rs:633
+#: app/src/callbacks.rs:688 app/src/file_ops.rs:637
 msgid "Opened new tab for {}"
 msgstr "{} を新しいタブで開きました"
 
@@ -115,11 +115,11 @@ msgstr "WSI ファイル"
 msgid "All files"
 msgstr "すべてのファイル"
 
-#: app/src/callbacks.rs:1282
+#: app/src/callbacks.rs:1326
 msgid "GPU renderer unavailable; using CPU renderer"
 msgstr "GPU レンダラーを使用できないため、CPU レンダラーを使用しています"
 
-#: app/src/callbacks.rs:2488
+#: app/src/callbacks.rs:2532
 msgid "“{text}” is not an angle: type degrees clockwise, such as {example}"
 msgstr ""
 "「{text}」は角度ではありません。時計回りの角度（度）を入力してください（例："
@@ -175,47 +175,47 @@ msgstr "チャンネルを変更できませんでした：{}"
 msgid "Channels · {}"
 msgstr "チャンネル · {}"
 
-#: app/src/color.rs:296
+#: app/src/color.rs:303
 msgid "the slide has no colour profile"
 msgstr "スライドにカラープロファイルがありません"
 
 #. Translators: {} is the error reading the slide gave.
-#: app/src/color.rs:298
+#: app/src/color.rs:305
 msgid "the colour profile cannot be read: {}"
 msgstr "カラープロファイルを読み取れません：{}"
 
 #. Translators: {} is the error of the profile, as the
 #. program that reads profiles words it.
-#: app/src/color.rs:302
+#: app/src/color.rs:309
 msgid "the colour profile cannot be read ({})"
 msgstr "カラープロファイルを読み取れません（{}）"
 
 #. Translators: {} says which kind of profile it is instead.
-#: app/src/color.rs:306
+#: app/src/color.rs:313
 msgid "the colour profile is not an RGB profile ({})"
 msgstr "カラープロファイルが RGB プロファイルではありません（{}）"
 
 #. Translators: {} is the error of the conversion, as the
 #. program that converts colours words it.
-#: app/src/color.rs:312
+#: app/src/color.rs:319
 msgid "the colour profile cannot be converted to sRGB ({})"
 msgstr "カラープロファイルを sRGB に変換できません（{}）"
 
-#: app/src/color.rs:316
+#: app/src/color.rs:323
 msgid "reading the colour profile failed unexpectedly"
 msgstr "カラープロファイルの読み取り中に予期しないエラーが発生しました"
 
 #. Translators: {} is the system's error.
-#: app/src/color.rs:318
+#: app/src/color.rs:325
 msgid "cannot start a worker thread: {}"
 msgstr "ワーカースレッドを開始できません：{}"
 
-#: app/src/color.rs:578
+#: app/src/color.rs:585
 msgid "Reading the slide's colour profile…"
 msgstr "スライドのカラープロファイルを読み取り中…"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:581
+#: app/src/color.rs:588
 msgid ""
 "Colour-managed: the slide's profile \"{}\" is converted to sRGB. Click to "
 "show the colours as scanned"
@@ -224,17 +224,17 @@ msgstr ""
 "す。クリックするとスキャン時の色で表示します"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:586
+#: app/src/color.rs:593
 msgid "Colours as scanned. Click to convert the slide's profile \"{}\" to sRGB"
 msgstr ""
 "スキャン時の色で表示しています。クリックするとスライドのプロファイル「{}」を "
 "sRGB に変換します"
 
-#: app/src/color.rs:589
+#: app/src/color.rs:596
 msgid "Not colour-managed: {}"
 msgstr "カラーマネジメントなし：{}"
 
-#: app/src/color.rs:634 app/src/export_dialog.rs:229
+#: app/src/color.rs:641 app/src/export_dialog.rs:240
 msgid "Stain normalisation is unavailable for this slide: {}"
 msgstr "このスライドでは染色正規化を使用できません：{}"
 
@@ -442,31 +442,31 @@ msgstr[0] "うち {n} 枚は処理に失敗しました。"
 
 #. Translators: {program} is a program that opens folders; {status}
 #. is how it ended, as the system says it ("exit status: 1").
-#: app/src/desktop.rs:208
+#: app/src/desktop.rs:207
 msgid "{program} failed ({status})"
 msgstr "{program} が失敗しました（{status}）"
 
-#: app/src/desktop.rs:212
+#: app/src/desktop.rs:211
 msgid "no program to open folders was found"
 msgstr "フォルダーを開くプログラムが見つかりませんでした"
 
-#: app/src/desktop.rs:213
+#: app/src/desktop.rs:212
 msgid "{} no longer exists"
 msgstr "{} はもう存在しません"
 
-#: app/src/desktop.rs:215
+#: app/src/desktop.rs:214
 msgid "{} is not an absolute path"
 msgstr "{} は絶対パスではありません"
 
-#: app/src/desktop.rs:218
+#: app/src/desktop.rs:217
 msgid "{} has no parent folder"
 msgstr "{} には親フォルダーがありません"
 
-#: app/src/desktop.rs:372
+#: app/src/desktop.rs:375
 msgid "Could not show {} in the file manager"
 msgstr "{} をファイルマネージャーで表示できませんでした"
 
-#: app/src/desktop.rs:380 app/src/desktop.rs:397
+#: app/src/desktop.rs:383 app/src/desktop.rs:400
 msgid "Could not open the file manager"
 msgstr "ファイルマネージャーを開けませんでした"
 
@@ -491,18 +491,18 @@ msgid "unknown packaging"
 msgstr "不明なパッケージ形式"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/export_dialog.rs:208
+#: app/src/export_dialog.rs:219
 msgid "Colour-managed: \"{}\" converted to sRGB"
 msgstr "カラーマネジメント有効：「{}」を sRGB に変換"
 
-#: app/src/export_dialog.rs:212
+#: app/src/export_dialog.rs:223
 msgid "Colours as scanned; the slide's colour profile is embedded"
 msgstr "スキャン時の色（スライドのカラープロファイルを埋め込み）"
 
 #. Translators: a note of the Export Image dialog. {letters} lists the
 #. letters (or characters) of labels people wrote on overlays (annotations,
 #. plugins) that the font of exported images does not have, such as "ș ț".
-#: app/src/export_dialog.rs:527
+#: app/src/export_dialog.rs:538
 msgid ""
 "This letter of the labels cannot be drawn into the image and is left blank: "
 "{letters}"
@@ -511,20 +511,20 @@ msgid_plural ""
 "blank: {letters}"
 msgstr[0] "ラベルの次の文字は画像に描画できないため、空白になります：{letters}"
 
-#: app/src/export_dialog.rs:775
+#: app/src/export_dialog.rs:786
 msgid "No scale bar: the slide has no pixel size."
 msgstr "スケールバーなし：スライドにピクセルサイズがありません。"
 
 #. Translators: a step of the colour processing the export cannot
 #. apply.
-#: app/src/export_dialog.rs:805
+#: app/src/export_dialog.rs:816
 msgid "Not applied: {}"
 msgstr "適用されません：{}"
 
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. A coarser level of the slide filled their areas.
-#: app/src/export_dialog.rs:821
+#: app/src/export_dialog.rs:832
 msgid ""
 "{n} tile of {total} could not be read; its area was filled from a lower-"
 "resolution level."
@@ -538,86 +538,86 @@ msgstr[0] ""
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. Their areas show the background.
-#: app/src/export_dialog.rs:831
+#: app/src/export_dialog.rs:842
 msgid "{n} tile of {total} could not be read and is left as background."
 msgid_plural ""
 "{n} tiles of {total} could not be read and are left as background."
 msgstr[0] ""
 "{total} 枚中 {n} 枚のタイルを読み取れなかったため、その領域は背景のままです。"
 
-#: app/src/export_dialog.rs:1167
+#: app/src/export_dialog.rs:1181
 msgid "Open a slide to export an image"
 msgstr "画像をエクスポートするにはスライドを開いてください"
 
-#: app/src/export_dialog.rs:1357
+#: app/src/export_dialog.rs:1383
 msgid "Preview failed: {}"
 msgstr "プレビューに失敗しました：{}"
 
-#: app/src/export_dialog.rs:1382
+#: app/src/export_dialog.rs:1408
 msgid "The slide is no longer shown in this pane"
 msgstr "対象のスライドがこのペインに表示されなくなりました"
 
 #. Translators: a file type in the Export Image dialog.
-#: app/src/export_dialog.rs:1389
+#: app/src/export_dialog.rs:1415
 msgid "PNG image"
 msgstr "PNG 画像"
 
-#: app/src/export_dialog.rs:1390
+#: app/src/export_dialog.rs:1416
 msgid "JPEG image"
 msgstr "JPEG 画像"
 
-#: app/src/export_dialog.rs:1391
+#: app/src/export_dialog.rs:1417
 msgid "TIFF image"
 msgstr "TIFF 画像"
 
-#: app/src/export_dialog.rs:1418
+#: app/src/export_dialog.rs:1444
 msgid "Exporting {}"
 msgstr "{} をエクスポート中"
 
-#: app/src/export_dialog.rs:1470
+#: app/src/export_dialog.rs:1496
 msgid "{width} × {height} px, saved to {path}"
 msgstr "{width} × {height} px、{path} に保存しました"
 
-#: app/src/export_dialog.rs:1477
+#: app/src/export_dialog.rs:1503
 msgid "Exported {}"
 msgstr "{} をエクスポートしました"
 
-#: app/src/export_dialog.rs:1485 app/src/save_copy.rs:618
+#: app/src/export_dialog.rs:1511 app/src/save_copy.rs:621
 msgid "{} is incomplete"
 msgstr "{} は不完全です"
 
-#: app/src/export_dialog.rs:1491
+#: app/src/export_dialog.rs:1517
 msgid "Export cancelled"
 msgstr "エクスポートをキャンセルしました"
 
-#: app/src/export_dialog.rs:1494
+#: app/src/export_dialog.rs:1520
 msgid "Could not export {}"
 msgstr "{} をエクスポートできませんでした"
 
-#: app/src/export_dialog.rs:1522
+#: app/src/export_dialog.rs:1548
 msgid "No slide to copy in this pane"
 msgstr "このペインにはコピーするスライドがありません"
 
-#: app/src/export_dialog.rs:1531
+#: app/src/export_dialog.rs:1557
 msgid "Copying the view…"
 msgstr "表示をコピー中…"
 
-#: app/src/export_dialog.rs:1564 app/src/export_dialog.rs:1576
+#: app/src/export_dialog.rs:1590 app/src/export_dialog.rs:1602
 msgid "Could not copy the view"
 msgstr "表示をコピーできませんでした"
 
-#: app/src/export_dialog.rs:1586
+#: app/src/export_dialog.rs:1612
 msgid "Viewport image copied to the clipboard"
 msgstr "ビューポートの画像をクリップボードにコピーしました"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1593
+#: app/src/export_dialog.rs:1619
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr ""
 "代わりに「画像をエクスポート」（Ctrl+E）で表示をファイルに保存できます。"
 
-#: app/src/export_dialog.rs:1596
+#: app/src/export_dialog.rs:1622
 msgid "Could not copy the image to the clipboard"
 msgstr "画像をクリップボードにコピーできませんでした"
 
@@ -676,47 +676,47 @@ msgstr "染色：{}"
 msgid "Browsing {}"
 msgstr "{} を参照中"
 
-#: app/src/file_ops.rs:719
+#: app/src/file_ops.rs:723
 msgid "Opening {}…"
 msgstr "{} を開いています…"
 
-#: app/src/file_ops.rs:915
+#: app/src/file_ops.rs:919
 msgid "Could not show {} exactly as asked"
 msgstr "{} を指定どおりに表示できませんでした"
 
-#: app/src/file_ops.rs:1018
+#: app/src/file_ops.rs:1020
 msgid "Could not open {name}: {error}"
 msgstr "{name} を開けませんでした：{error}"
 
-#: app/src/file_ops.rs:1025 app/src/launch.rs:957
+#: app/src/file_ops.rs:1027 app/src/launch.rs:998
 msgid "Could not open {}"
 msgstr "{} を開けませんでした"
 
-#: app/src/file_ops.rs:1084
+#: app/src/file_ops.rs:1086
 msgid "Opened {name} ({n} level)"
 msgid_plural "Opened {name} ({n} levels)"
 msgstr[0] "{name} を開きました（{n} レベル）"
 
-#: app/src/file_ops.rs:1121
+#: app/src/file_ops.rs:1123
 msgid "{n} focal plane"
 msgid_plural "{n} focal planes"
 msgstr[0] "焦点面 {n} 枚"
 
 #. Translators: after the colon, the keys that step through the
 #. focal planes.
-#: app/src/file_ops.rs:1126
+#: app/src/file_ops.rs:1128
 msgid "{n} focal plane: {keys}"
 msgid_plural "{n} focal planes: {keys}"
 msgstr[0] "焦点面 {n} 枚：{keys}"
 
-#: app/src/file_ops.rs:1135
+#: app/src/file_ops.rs:1137
 msgid "{n} time point"
 msgid_plural "{n} time points"
 msgstr[0] "タイムポイント {n} 個"
 
 #. Translators: after the colon, the keys that step through the
 #. time points.
-#: app/src/file_ops.rs:1140
+#: app/src/file_ops.rs:1142
 msgid "{n} time point: {keys}"
 msgid_plural "{n} time points: {keys}"
 msgstr[0] "タイムポイント {n} 個：{keys}"
@@ -724,96 +724,118 @@ msgstr[0] "タイムポイント {n} 個：{keys}"
 #. Translators: the name of a file type, as file managers show it (in
 #. the Type column, for example). Aperio, a maker of slide scanners,
 #. stays as it is.
-#: app/src/file_types/mod.rs:231
+#: app/src/file_types/mod.rs:253
 msgctxt "File type"
 msgid "Aperio whole-slide image"
 msgstr "Aperio ホールスライドイメージ"
 
 #. Translators: the name of a file type in file managers. Hamamatsu (a
 #. maker of slide scanners) and NDPI (its format) stay as they are.
-#: app/src/file_types/mod.rs:234
+#: app/src/file_types/mod.rs:256
 msgctxt "File type"
 msgid "Hamamatsu NDPI whole-slide image"
 msgstr "Hamamatsu NDPI ホールスライドイメージ"
 
 #. Translators: the name of a file type in file managers. Hamamatsu (a
 #. maker of slide scanners) and VMS (its format) stay as they are.
-#: app/src/file_types/mod.rs:237
+#: app/src/file_types/mod.rs:259
 msgctxt "File type"
 msgid "Hamamatsu VMS whole-slide image"
 msgstr "Hamamatsu VMS ホールスライドイメージ"
 
 #. Translators: the name of a file type in file managers. Hamamatsu (a
 #. maker of slide scanners) and VMU (its format) stay as they are.
-#: app/src/file_types/mod.rs:240
+#: app/src/file_types/mod.rs:262
 msgctxt "File type"
 msgid "Hamamatsu VMU whole-slide image"
 msgstr "Hamamatsu VMU ホールスライドイメージ"
 
 #. Translators: the name of a file type in file managers. Leica (a
 #. maker of slide scanners) and SCN (its format) stay as they are.
-#: app/src/file_types/mod.rs:243
+#: app/src/file_types/mod.rs:265
 msgctxt "File type"
 msgid "Leica SCN whole-slide image"
 msgstr "Leica SCN ホールスライドイメージ"
 
 #. Translators: the name of a file type in file managers. MIRAX (the
 #. format of 3DHISTECH's slide scanners) stays as it is.
-#: app/src/file_types/mod.rs:246
+#: app/src/file_types/mod.rs:268
 msgctxt "File type"
 msgid "MIRAX whole-slide image"
 msgstr "MIRAX ホールスライドイメージ"
 
 #. Translators: the name of a file type in file managers. Sakura, a
 #. maker of slide scanners, stays as it is.
-#: app/src/file_types/mod.rs:249
+#: app/src/file_types/mod.rs:271
 msgctxt "File type"
 msgid "Sakura whole-slide image"
 msgstr "Sakura ホールスライドイメージ"
 
 #. Translators: the name of a file type in file managers. Ventana, a
 #. maker of slide scanners, stays as it is.
-#: app/src/file_types/mod.rs:252
+#: app/src/file_types/mod.rs:274
 msgctxt "File type"
 msgid "Ventana whole-slide image"
 msgstr "Ventana ホールスライドイメージ"
 
 #. Translators: the name of a file type in file managers. Zeiss (a
 #. maker of slide scanners) and CZI (its format) stay as they are.
-#: app/src/file_types/mod.rs:255
+#: app/src/file_types/mod.rs:277
 msgctxt "File type"
 msgid "Zeiss CZI whole-slide image"
 msgstr "Zeiss CZI ホールスライドイメージ"
 
+#. Translators: the name of a file type in file managers. Olympus (a
+#. maker of slide scanners, now Evident) and VSI (its format) stay as
+#. they are.
+#: app/src/file_types/mod.rs:281
+msgctxt "File type"
+msgid "Olympus VSI whole-slide image"
+msgstr "Olympus VSI ホールスライドイメージ"
+
+#. Translators: the name of a file type in file managers. Leica (a
+#. maker of microscopes) and LIF (its format) stay as they are.
+#: app/src/file_types/mod.rs:284
+msgctxt "File type"
+msgid "Leica LIF microscopy image"
+msgstr "Leica LIF 顕微鏡画像"
+
+#. Translators: the name of a file type in file managers. Philips (a
+#. maker of slide scanners) and iSyntax (its format) stay as they are.
+#: app/src/file_types/mod.rs:287
+msgctxt "File type"
+msgid "Philips iSyntax whole-slide image"
+msgstr "Philips iSyntax ホールスライドイメージ"
+
 #. Translators: the name of a file type in file managers. Akoya (a
 #. maker of slide scanners) and QPTIFF (its format) stay as they are.
-#: app/src/file_types/mod.rs:258
+#: app/src/file_types/mod.rs:290
 msgctxt "File type"
 msgid "Akoya QPTIFF whole-slide image"
 msgstr "Akoya QPTIFF ホールスライドイメージ"
 
 #. Translators: the name of a file type in file managers. BigTIFF, the
 #. variant of TIFF for very large images, stays as it is.
-#: app/src/file_types/mod.rs:261
+#: app/src/file_types/mod.rs:293
 msgctxt "File type"
 msgid "BigTIFF image"
 msgstr "BigTIFF 画像"
 
 #. Translators: the kind of program, under its name in application menus.
-#: app/src/file_types/mod.rs:463
+#: app/src/file_types/mod.rs:495
 msgctxt "Desktop entry"
 msgid "Whole-slide image viewer"
 msgstr "ホールスライドイメージビューアー"
 
 #. Translators: a tooltip in application menus.
-#: app/src/file_types/mod.rs:465
+#: app/src/file_types/mod.rs:497
 msgctxt "Desktop entry"
 msgid "View whole-slide images with OpenSlide-powered tile rendering"
 msgstr "OpenSlide によるタイル描画でホールスライドイメージを表示"
 
 #. Translators: search words for application menus, separated by
 #. semicolons; keep the English ones and add your language's.
-#: app/src/file_types/mod.rs:468
+#: app/src/file_types/mod.rs:500
 msgctxt "Desktop entry"
 msgid "whole-slide;wsi;pathology;microscopy;openslide;microbiology"
 msgstr ""
@@ -823,14 +845,14 @@ msgstr ""
 
 #. Translators: eov's one-line summary in software centres (GNOME
 #. Software, KDE Discover, Flathub), next to its name. No full stop.
-#: app/src/file_types/mod.rs:480
+#: app/src/file_types/mod.rs:512
 msgctxt "AppStream"
 msgid "Fast desktop viewer for whole-slide images"
 msgstr "ホールスライドイメージ用の高速デスクトップビューアー"
 
 #. Translators: the description of eov in software centres (GNOME
 #. Software, KDE Discover, Flathub). eov, Rust and WSI stay as they are.
-#: app/src/file_types/mod.rs:483
+#: app/src/file_types/mod.rs:515
 msgctxt "AppStream"
 msgid ""
 "eov is a desktop viewer for whole-slide images built in Rust. It fills a "
@@ -2002,7 +2024,7 @@ msgid "Save the stain target"
 msgstr "染色ターゲットを保存"
 
 #: app/src/host_ui/stain_targets.rs:141 app/src/host_ui/stain_targets.rs:166
-#: app/src/stain_target.rs:122
+#: app/src/stain_target.rs:124
 msgid "Stain target"
 msgstr "染色ターゲット"
 
@@ -2026,22 +2048,22 @@ msgstr "このファイルは染色ターゲットにできません"
 msgid "Could not load the stain target"
 msgstr "染色ターゲットを読み込めませんでした"
 
-#: app/src/host_ui/stain_targets.rs:191
+#: app/src/host_ui/stain_targets.rs:192
 msgid "Normalising to \"{}\""
 msgstr "「{}」に正規化しています"
 
-#: app/src/host_ui/stain_targets.rs:192
+#: app/src/host_ui/stain_targets.rs:193
 msgid "Normalising to the reference H&E (Macenko)"
 msgstr "参照 H&E（Macenko）に正規化しています"
 
-#: app/src/host_ui/stain_targets.rs:197
+#: app/src/host_ui/stain_targets.rs:198
 msgid "Could not change the stain target"
 msgstr "染色ターゲットを変更できませんでした"
 
 #. Translators: "exports follow" means that exported images with
 #. stain normalisation on are mapped onto this appearance too; it
 #. does not mean that a list of exports comes next.
-#: app/src/host_ui/stain_targets.rs:218
+#: app/src/host_ui/stain_targets.rs:221
 msgid ""
 "Every pane with stain normalisation on maps its slide onto this appearance; "
 "exports follow."
@@ -2267,13 +2289,13 @@ msgid "The language could not be saved for the next start: {}"
 msgstr "次回の起動用に言語を保存できませんでした：{}"
 
 #. Translators: the status bar's text when there is nothing to report.
-#: app/src/i18n.rs:414 app/ui/app-window.slint:90
+#: app/src/i18n.rs:414 app/ui/app-window.slint:91
 msgctxt "AppWindow"
 msgid "Ready"
 msgstr "準備完了"
 
 #. Translators: a length in inches ("1.00 in").
-#: app/src/interaction/measure.rs:238 app/src/ui_update.rs:864
+#: app/src/interaction/measure.rs:238 app/src/ui_update.rs:878
 msgid "{} in"
 msgstr "{} in"
 
@@ -2282,35 +2304,35 @@ msgstr "{} in"
 msgid "{} in²"
 msgstr "{} in²"
 
-#: app/src/launch.rs:277
+#: app/src/launch.rs:290
 msgid "{} is not a number"
 msgstr "{} は数値ではありません"
 
-#: app/src/launch.rs:278
+#: app/src/launch.rs:291
 msgid "{} is not a finite number"
 msgstr "{} は有限の数値ではありません"
 
-#: app/src/launch.rs:279
+#: app/src/launch.rs:292
 msgid "{} is negative"
 msgstr "{} は負の数です"
 
 #. Translators: "px" (pixels) and "um" (micrometres) are typed as
 #. they are.
-#: app/src/launch.rs:283
+#: app/src/launch.rs:296
 msgid "unknown unit {unit} in {text} (use px or um)"
 msgstr "{text} の単位 {unit} は不明です（px または um を使用してください）"
 
-#: app/src/launch.rs:288
+#: app/src/launch.rs:301
 msgid "{text} is out of range (more than 0, at most {max})"
 msgstr "{text} は範囲外です（0 より大きく {max} 以下）"
 
-#: app/src/launch.rs:292
+#: app/src/launch.rs:305
 msgid "links cannot open devices"
 msgstr "リンクからデバイスを開くことはできません"
 
 #. Translators: trusted_link_servers and config.toml are names in
 #. eov's settings file; keep them as they are.
-#: app/src/launch.rs:296
+#: app/src/launch.rs:309
 msgid ""
 "links to network folders are only followed for servers listed in "
 "trusted_link_servers in config.toml ({} is not)"
@@ -2318,73 +2340,86 @@ msgstr ""
 "ネットワークフォルダーへのリンクは、config.toml の trusted_link_servers に記"
 "載されたサーバーの場合にのみ開かれます（{} は記載されていません）"
 
-#: app/src/launch.rs:299
+#. Translators: a link (eov://…) asked to open a slide from a
+#. server (an address such as omero://server/…), which eov does
+#. only for servers the user listed. trusted_link_servers and
+#. config.toml are names in eov's settings file; keep them as
+#. they are.
+#: app/src/launch.rs:318
+msgid ""
+"links to slides on servers are only followed for servers listed in "
+"trusted_link_servers in config.toml ({} is not)"
+msgstr ""
+"サーバー上のスライドへのリンクは、config.toml の trusted_link_servers に記載"
+"されたサーバーの場合にのみ開かれます（{} は記載されていません）"
+
+#: app/src/launch.rs:321
 msgid "not an eov link"
 msgstr "eov のリンクではありません"
 
 #. Translators: "eov://open?path=…" is how a link looks; keep
 #. it as it is.
-#: app/src/launch.rs:304
+#: app/src/launch.rs:326
 msgid "unknown action {} (links look like eov://open?path=…)"
 msgstr "不明な操作 {} です（リンクの形式は eov://open?path=…）"
 
 #. Translators: about a link (eov://…) whose text is broken:
 #. "%" must be followed by two hexadecimal digits.
-#: app/src/launch.rs:311
+#: app/src/launch.rs:333
 msgid "a % is not followed by two hex digits"
 msgstr "% の後に 2 桁の 16 進数がありません"
 
-#: app/src/launch.rs:313
+#: app/src/launch.rs:335
 msgid "the path is not valid UTF-8"
 msgstr "パスが有効な UTF-8 ではありません"
 
 #. Translators: a "file URI" is a "file://…" address, as file
 #. managers pass files.
-#: app/src/launch.rs:317
+#: app/src/launch.rs:339
 msgid "not a valid file URI ({})"
 msgstr "有効なファイル URI ではありません（{}）"
 
-#: app/src/launch.rs:319
+#: app/src/launch.rs:341
 msgid "not a file URI"
 msgstr "ファイル URI ではありません"
 
-#: app/src/launch.rs:321
+#: app/src/launch.rs:343
 msgid "the file is on another computer ({})"
 msgstr "ファイルは別のコンピューター上にあります（{}）"
 
-#: app/src/launch.rs:323
+#: app/src/launch.rs:345
 msgid "not a local file"
 msgstr "ローカルファイルではありません"
 
 #. Translators: "path=…" is the part of the link that names
 #. the slide; keep it as it is.
-#: app/src/launch.rs:327
+#: app/src/launch.rs:349
 msgid "the link names no slide (path=…)"
 msgstr "リンクにスライドが指定されていません（path=…）"
 
-#: app/src/launch.rs:330
+#: app/src/launch.rs:352
 msgid "the slide's path must be absolute, not {}"
 msgstr "スライドのパスは絶対パスである必要があります（指定値：{}）"
 
-#: app/src/launch.rs:332
+#: app/src/launch.rs:354
 msgid "give x and y in the same unit"
 msgstr "x と y は同じ単位で指定してください"
 
-#: app/src/launch.rs:333
+#: app/src/launch.rs:355
 msgid "the link gives only one of x and y"
 msgstr "リンクで x と y の一方しか指定されていません"
 
-#: app/src/launch.rs:334
+#: app/src/launch.rs:356
 msgid "no such file or folder"
 msgstr "ファイルまたはフォルダーが存在しません"
 
 #. Translators: about --goto and --zoom on the command line,
 #. given without a slide to open.
-#: app/src/launch.rs:338
+#: app/src/launch.rs:360
 msgid "there is no slide to show at that place"
 msgstr "その位置を表示するスライドがありません"
 
-#: app/src/launch.rs:862
+#: app/src/launch.rs:903
 msgid ""
 "The slide records no pixel size, so a position in micrometres cannot be "
 "found."
@@ -2394,12 +2429,12 @@ msgstr ""
 
 #. Translators: a position (x, y) on the slide, then the
 #. slide's size.
-#: app/src/launch.rs:872
+#: app/src/launch.rs:913
 msgid "{x}, {y} is outside the slide ({width} × {height} pixels)."
 msgstr "{x}, {y} はスライドの範囲外です（{width} × {height} ピクセル）。"
 
 #. Translators: a magnification such as "20x" follows "at".
-#: app/src/launch.rs:880
+#: app/src/launch.rs:921
 msgid ""
 "The slide records neither its objective nor its pixel size, so it cannot be "
 "shown at {}."
@@ -2409,7 +2444,7 @@ msgstr ""
 
 #. Translators: {n} (2 or more) of the files given on the
 #. command line or handed over could not be opened.
-#: app/src/launch.rs:964
+#: app/src/launch.rs:1005
 msgid "Could not open {n} of the given files"
 msgid_plural "Could not open {n} of the given files"
 msgstr[0] "指定されたファイルのうち {n} 個を開けませんでした"
@@ -2417,16 +2452,16 @@ msgstr[0] "指定されたファイルのうち {n} 個を開けませんでし�
 #. Translators: a line of the list of files (or links)
 #. that could not be opened: the file as it was given,
 #. then why.
-#: app/src/launch.rs:974
+#: app/src/launch.rs:1015
 msgid "{file}: {reason}"
 msgstr "{file}：{reason}"
 
-#: app/src/main.rs:400
+#: app/src/main.rs:401
 msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr ""
 "GPU レンダラーを使用できないため、スライドは CPU レンダラーで描画されます"
 
-#: app/src/main.rs:460
+#: app/src/main.rs:461
 msgid "Unknown language"
 msgstr "不明な言語"
 
@@ -2564,6 +2599,26 @@ msgstr ""
 #: app/src/model_store/mod.rs:1108
 msgid "the model's main file went missing from the store"
 msgstr "モデルのメインファイルがストアから失われました"
+
+#. Translators: in the Open Address dialog; after "with", the beginnings
+#. of the addresses the installed plugins open, such as "omero://".
+#: app/src/open_address.rs:32
+msgid ""
+"The address of a slide on an image server. Installed plugins open addresses "
+"that start with {}."
+msgstr ""
+"画像サーバー上のスライドのアドレス。インストール済みプラグインは {} で始まる"
+"アドレスを開きます。"
+
+#. Translators: in the Open Address dialog, when what was typed is
+#. not an address such as omero://server/image/1.
+#: app/src/open_address.rs:51
+msgid "{} is not the address of a slide (scheme://…)"
+msgstr "{} はスライドのアドレスではありません（scheme://…）"
+
+#: app/src/open_address.rs:57
+msgid "No installed plugin opens {} addresses"
+msgstr "{} のアドレスを開くインストール済みプラグインはありません"
 
 #: app/src/plugin_runtime/contributions.rs:74
 msgid "Hotkey '{key}' of {owner} was ignored: it is an empty key."
@@ -3357,20 +3412,20 @@ msgstr ""
 
 #. Translators: the size of the region of interest, then the position
 #. of its top-left corner on the slide.
-#: app/src/save_copy.rs:366
+#: app/src/save_copy.rs:369
 msgid "{width} × {height} px at {x}, {y}"
 msgstr "{width} × {height} px（位置 {x}, {y}）"
 
-#: app/src/save_copy.rs:489
+#: app/src/save_copy.rs:492
 msgid "Saving {}"
 msgstr "{} を保存中"
 
-#: app/src/save_copy.rs:501
+#: app/src/save_copy.rs:504
 msgid "{done} of {n} tile"
 msgid_plural "{done} of {n} tiles"
 msgstr[0] "タイル {done}/{n}"
 
-#: app/src/save_copy.rs:592 app/src/slide_info.rs:127
+#: app/src/save_copy.rs:595 app/src/slide_info.rs:127
 msgid "{n} level"
 msgid_plural "{n} levels"
 msgstr[0] "{n} レベル"
@@ -3379,32 +3434,32 @@ msgstr[0] "{n} レベル"
 #. macro and thumbnail images and with no properties but the
 #. pixel size, objective power and stain; text or marks
 #. inside the scanned tissue image are kept.
-#: app/src/save_copy.rs:600
+#: app/src/save_copy.rs:603
 msgid "de-identified"
 msgstr "匿名化済み"
 
 #. Translators: facts about the copy ("1024 × 768 px, 3
 #. levels, 12 MB"), then where it was saved.
-#: app/src/save_copy.rs:605
+#: app/src/save_copy.rs:608
 msgid "{facts}, saved to {path}"
 msgstr "{facts}、{path} に保存しました"
 
-#: app/src/save_copy.rs:611
+#: app/src/save_copy.rs:614
 msgid "Saved {}"
 msgstr "{} を保存しました"
 
-#: app/src/save_copy.rs:627
+#: app/src/save_copy.rs:630
 msgid "Copy cancelled; nothing was saved"
 msgstr "コピーをキャンセルしました。何も保存されていません"
 
-#: app/src/save_copy.rs:630
+#: app/src/save_copy.rs:633
 msgid "Could not save {}"
 msgstr "{} を保存できませんでした"
 
 #. Translators: {n} tiles of the slide could not be read for a copy
 #. of it (the form follows {n}); {total} is the number of tiles of
 #. the copy. The copy shows the slide's background colour there.
-#: app/src/save_copy.rs:648
+#: app/src/save_copy.rs:651
 msgid ""
 "{n} tile of {total} could not be read from the slide and shows its "
 "background colour."
@@ -3416,36 +3471,36 @@ msgstr[0] ""
 "イドの背景色で表示されます。"
 
 #. Translators: {error} says why the slide's label image was not copied.
-#: app/src/save_copy.rs:668
+#: app/src/save_copy.rs:671
 msgid "the label image was not copied: {error}"
 msgstr "ラベル画像はコピーされませんでした：{error}"
 
 #. Translators: {error} says why the slide's macro image (a photo of
 #. the whole glass) was not copied.
-#: app/src/save_copy.rs:671
+#: app/src/save_copy.rs:674
 msgid "the macro image was not copied: {error}"
 msgstr "マクロ画像はコピーされませんでした：{error}"
 
 #. Translators: {error} says why the slide's thumbnail image was not copied.
-#: app/src/save_copy.rs:673
+#: app/src/save_copy.rs:676
 msgid "the thumbnail image was not copied: {error}"
 msgstr "サムネイル画像はコピーされませんでした：{error}"
 
 #. Translators: an extra image of the slide, by the name the file
 #. gives it ({name}, not translated), was not copied; {error} says why.
-#: app/src/save_copy.rs:677
+#: app/src/save_copy.rs:680
 msgid "the extra image {name} was not copied: {error}"
 msgstr "追加画像「{name}」はコピーされませんでした：{error}"
 
 #. Translators: {error} says why the slide's colour profile
 #. was not copied.
-#: app/src/save_copy.rs:685
+#: app/src/save_copy.rs:688
 msgid "the ICC profile was not copied: {error}"
 msgstr "ICC プロファイルはコピーされませんでした：{error}"
 
 #. Translators: a file type: a TIFF file holding the slide at
 #. several resolutions.
-#: app/src/save_copy.rs:696
+#: app/src/save_copy.rs:699
 msgid "Pyramidal TIFF"
 msgstr "ピラミッド型 TIFF"
 
@@ -3820,11 +3875,11 @@ msgid "Aligned {n} slide from landmarks"
 msgid_plural "Aligned {n} slides from landmarks"
 msgstr[0] "ランドマークで {n} 枚のスライドを位置合わせしました"
 
-#: app/src/stain_target.rs:158
+#: app/src/stain_target.rs:160
 msgid "not a stain target: {}"
 msgstr "染色ターゲットではありません：{}"
 
-#: app/src/stain_target.rs:160
+#: app/src/stain_target.rs:162
 msgid "the stain target was saved by a newer eov (format {})"
 msgstr ""
 "この染色ターゲットは新しいバージョンの eov で保存されています（形式 {}）"
@@ -3947,19 +4002,25 @@ msgid "{shown} of {n} item"
 msgid_plural "{shown} of {n} items"
 msgstr[0] "{shown}/{n} 項目"
 
-#: app/src/ui_update.rs:686 app/src/ui_update.rs:747
+#: app/src/ui_update.rs:686 app/src/ui_update.rs:761
 msgid "Open Folder…"
 msgstr "フォルダーを開く…"
 
-#: app/src/ui_update.rs:696
+#. Translators: a menu item that opens a slide on an image
+#. server by its address (omero://server/…), not a file.
+#: app/src/ui_update.rs:699
+msgid "Open Address…"
+msgstr "アドレスを開く…"
+
+#: app/src/ui_update.rs:710
 msgid "No recent files"
 msgstr "最近使ったファイルはありません"
 
-#: app/src/ui_update.rs:727
+#: app/src/ui_update.rs:741
 msgid "Clear Recent Files"
 msgstr "最近使ったファイルをクリア"
 
-#: app/src/ui_update.rs:757
+#: app/src/ui_update.rs:771
 msgid "No opened folders"
 msgstr "開いたフォルダーはありません"
 
@@ -5434,119 +5495,119 @@ msgstr ""
 msgid "100% = 1 image pixel per display pixel"
 msgstr "100% = 画面の 1 ピクセルに画像の 1 ピクセル"
 
-#: app/ui/app-window.slint:159 app/ui/app-window.slint:2064
+#: app/ui/app-window.slint:160 app/ui/app-window.slint:2091
 msgctxt "AppWindow"
 msgid "Confirm"
 msgstr "確定"
 
-#: app/ui/app-window.slint:160 app/ui/app-window.slint:2000
+#: app/ui/app-window.slint:161 app/ui/app-window.slint:2027
 msgctxt "AppWindow"
 msgid "Cancel"
 msgstr "キャンセル"
 
-#: app/ui/app-window.slint:297
+#: app/ui/app-window.slint:304
 msgctxt "AppWindow"
 msgid "Distance"
 msgstr "距離"
 
-#: app/ui/app-window.slint:315
+#: app/ui/app-window.slint:322
 msgctxt "AppWindow"
 msgid "A–Z"
 msgstr "名前順"
 
-#: app/ui/app-window.slint:867
+#: app/ui/app-window.slint:879
 msgctxt "AppWindow"
 msgid "Close"
 msgstr "閉じる"
 
-#: app/ui/app-window.slint:875
+#: app/ui/app-window.slint:887
 msgctxt "AppWindow"
 msgid "Close Others"
 msgstr "他のタブを閉じる"
 
-#: app/ui/app-window.slint:883
+#: app/ui/app-window.slint:895
 msgctxt "AppWindow"
 msgid "Close to the Right"
 msgstr "右側のタブを閉じる"
 
-#: app/ui/app-window.slint:891
+#: app/ui/app-window.slint:903
 msgctxt "AppWindow"
 msgid "Close All"
 msgstr "すべて閉じる"
 
-#: app/ui/app-window.slint:899 app/ui/app-window.slint:1186
+#: app/ui/app-window.slint:911 app/ui/app-window.slint:1198
 msgctxt "AppWindow"
 msgid "Open Containing Folder"
 msgstr "ファイルの場所を開く"
 
-#: app/ui/app-window.slint:907 app/ui/app-window.slint:1194
+#: app/ui/app-window.slint:919 app/ui/app-window.slint:1206
 msgctxt "AppWindow"
 msgid "Copy Path"
 msgstr "パスをコピー"
 
-#: app/ui/app-window.slint:915
+#: app/ui/app-window.slint:927
 msgctxt "AppWindow"
 msgid "Slide Information"
 msgstr "スライド情報"
 
-#: app/ui/app-window.slint:923
+#: app/ui/app-window.slint:935
 msgctxt "AppWindow"
 msgid "Save a Copy of the Slide…"
 msgstr "スライドのコピーを保存…"
 
-#: app/ui/app-window.slint:931
+#: app/ui/app-window.slint:943
 msgctxt "AppWindow"
 msgid "Split Right"
 msgstr "右に分割"
 
-#: app/ui/app-window.slint:1170
+#: app/ui/app-window.slint:1182
 msgctxt "AppWindow"
 msgid "Open"
 msgstr "開く"
 
-#: app/ui/app-window.slint:1178
+#: app/ui/app-window.slint:1190
 msgctxt "AppWindow"
 msgid "Open in New Tab"
 msgstr "新しいタブで開く"
 
 #. The border's colour, for assistive technology.
-#: app/ui/app-window.slint:1376
+#: app/ui/app-window.slint:1388
 msgctxt "AppWindow"
 msgid "Error"
 msgstr "エラー"
 
 #. The border's colour, for assistive technology.
-#: app/ui/app-window.slint:1376
+#: app/ui/app-window.slint:1388
 msgctxt "AppWindow"
 msgid "Warning"
 msgstr "警告"
 
-#: app/ui/app-window.slint:1425 app/ui/app-window.slint:1444
+#: app/ui/app-window.slint:1437 app/ui/app-window.slint:1456
 msgctxt "AppWindow"
 msgid "Bilinear (Low Quality)"
 msgstr "双線形（低品質）"
 
-#: app/ui/app-window.slint:1460 app/ui/app-window.slint:1479
+#: app/ui/app-window.slint:1472 app/ui/app-window.slint:1491
 msgctxt "AppWindow"
 msgid "Trilinear (Balanced)"
 msgstr "三線形（バランス）"
 
-#: app/ui/app-window.slint:1495 app/ui/app-window.slint:1514
+#: app/ui/app-window.slint:1507 app/ui/app-window.slint:1526
 msgctxt "AppWindow"
 msgid "Lanczos-3 (High Quality)"
 msgstr "Lanczos-3（高品質）"
 
-#: app/ui/app-window.slint:1537 app/ui/app-window.slint:1556
+#: app/ui/app-window.slint:1549 app/ui/app-window.slint:1568
 msgctxt "AppWindow"
 msgid "Show Pixels Above 100%"
 msgstr "100% を超えるとピクセルを表示"
 
-#: app/ui/app-window.slint:1938 app/ui/app-window.slint:1968
+#: app/ui/app-window.slint:1965 app/ui/app-window.slint:1995
 msgctxt "AppWindow"
 msgid "Lanczos Filtering (CPU)"
 msgstr "Lanczos フィルタリング（CPU）"
 
-#: app/ui/app-window.slint:1976
+#: app/ui/app-window.slint:2003
 msgctxt "AppWindow"
 msgid ""
 "Lanczos-3 filtering on the CPU renderer is very slow and will significantly "
@@ -5560,7 +5621,7 @@ msgstr ""
 "\n"
 "有効にしてもよろしいですか？"
 
-#: app/ui/app-window.slint:2033 app/ui/app-window.slint:2049
+#: app/ui/app-window.slint:2060 app/ui/app-window.slint:2076
 msgctxt "AppWindow"
 msgid "Use Trilinear"
 msgstr "三線形を使用"
@@ -6813,6 +6874,26 @@ msgstr "拡大"
 msgctxt "ZoomSlider"
 msgid "Zoom out"
 msgstr "縮小"
+
+#: app/ui/open-address-dialog.slint:24 app/ui/open-address-dialog.slint:51
+msgctxt "OpenAddressDialog"
+msgid "Open Address"
+msgstr "アドレスを開く"
+
+#: app/ui/open-address-dialog.slint:85
+msgctxt "OpenAddressDialog"
+msgid "Address"
+msgstr "アドレス"
+
+#: app/ui/open-address-dialog.slint:108 app/ui/open-address-dialog.slint:120
+msgctxt "OpenAddressDialog"
+msgid "Cancel"
+msgstr "キャンセル"
+
+#: app/ui/open-address-dialog.slint:135 app/ui/open-address-dialog.slint:147
+msgctxt "OpenAddressDialog"
+msgid "Open"
+msgstr "開く"
 
 #: app/ui/panes.slint:327
 msgctxt "PaneView"

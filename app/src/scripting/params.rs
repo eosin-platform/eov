@@ -4,10 +4,11 @@
 //! Scripts get no special trust. A path is used only if eov would open it
 //! from an `eov://` link: absolute, and on Windows on a network server
 //! only when the server is in `trusted_link_servers`
-//! ([`crate::launch::link_path_refusal`]). Slides must be existing regular
-//! files (never a device, a pipe or a socket, which could block the reader
-//! for ever); exports go to a new file in an existing folder unless the
-//! script asks to replace one.
+//! ([`crate::launch::link_path_refusal`]); a slide URI (`omero://…`) only
+//! when its host is in `trusted_link_servers`. Slides must be existing
+//! regular files (never a device, a pipe or a socket, which could block the
+//! reader for ever) or such URIs; exports go to a new file in an existing
+//! folder unless the script asks to replace one.
 
 use super::RpcError;
 use crate::launch::{Coordinate, Point, ViewRequest, Zoom};
@@ -49,7 +50,7 @@ pub(super) fn path_from(
     if path.as_os_str().is_empty() {
         return Err(RpcError::invalid("the path is empty"));
     }
-    if !path.is_absolute() {
+    if !path.is_absolute() && !eov_common::wsi::location::is_uri(&path) {
         return Err(RpcError::invalid(format!(
             "paths must be absolute, not {}",
             path.display()
@@ -66,6 +67,11 @@ pub(super) fn path_from(
 /// A slide a script may read or open: an existing regular file, as eov
 /// names it ([`crate::paths::canonical`]).
 pub(super) fn slide_file(path: &Path) -> Result<PathBuf, RpcError> {
+    if eov_common::wsi::location::is_uri(path) {
+        // Checked against trusted_link_servers by `path_from`; its plugin
+        // says whether it opens.
+        return Ok(path.to_path_buf());
+    }
     let metadata = std::fs::metadata(path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             RpcError::not_found(format!("{} does not exist", path.display()))

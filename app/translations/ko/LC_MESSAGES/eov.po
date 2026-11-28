@@ -27,7 +27,7 @@ msgstr "Vulkan, DirectX 12 또는 Metal 그래픽 어댑터를 찾을 수 없습
 msgid "only software graphics adapters were found ({})"
 msgstr "소프트웨어 그래픽 어댑터만 찾았습니다({})"
 
-#: app/src/backend.rs:224 app/src/win_console.rs:292
+#: app/src/backend.rs:233 app/src/win_console.rs:292
 msgid "eov could not start"
 msgstr "eov를 시작할 수 없습니다"
 
@@ -94,11 +94,11 @@ msgstr "스캔된 색 그대로(색 관리 꺼짐)"
 
 #. Translators: the status line when a slide that is open already is
 #. shown again (its tab is brought to the front).
-#: app/src/callbacks.rs:650 app/src/file_ops.rs:607 app/src/file_ops.rs:1094
+#: app/src/callbacks.rs:650 app/src/file_ops.rs:611 app/src/file_ops.rs:1096
 msgid "Switched to {}"
 msgstr "이미 열려 있는 탭으로 전환했습니다: {}"
 
-#: app/src/callbacks.rs:688 app/src/file_ops.rs:633
+#: app/src/callbacks.rs:688 app/src/file_ops.rs:637
 msgid "Opened new tab for {}"
 msgstr "새 탭에서 열었습니다: {}"
 
@@ -112,11 +112,11 @@ msgstr "WSI 파일"
 msgid "All files"
 msgstr "모든 파일"
 
-#: app/src/callbacks.rs:1282
+#: app/src/callbacks.rs:1326
 msgid "GPU renderer unavailable; using CPU renderer"
 msgstr "GPU 렌더러를 사용할 수 없어 CPU 렌더러를 사용합니다"
 
-#: app/src/callbacks.rs:2488
+#: app/src/callbacks.rs:2532
 msgid "“{text}” is not an angle: type degrees clockwise, such as {example}"
 msgstr ""
 "“{text}”은(는) 각도가 아닙니다. 시계 방향 각도를 도 단위로 입력하세요(예: "
@@ -170,47 +170,47 @@ msgstr "채널을 변경할 수 없습니다: {}"
 msgid "Channels · {}"
 msgstr "채널 · {}"
 
-#: app/src/color.rs:296
+#: app/src/color.rs:303
 msgid "the slide has no colour profile"
 msgstr "슬라이드에 색 프로필이 없습니다"
 
 #. Translators: {} is the error reading the slide gave.
-#: app/src/color.rs:298
+#: app/src/color.rs:305
 msgid "the colour profile cannot be read: {}"
 msgstr "색 프로필을 읽을 수 없습니다: {}"
 
 #. Translators: {} is the error of the profile, as the
 #. program that reads profiles words it.
-#: app/src/color.rs:302
+#: app/src/color.rs:309
 msgid "the colour profile cannot be read ({})"
 msgstr "색 프로필을 읽을 수 없습니다({})"
 
 #. Translators: {} says which kind of profile it is instead.
-#: app/src/color.rs:306
+#: app/src/color.rs:313
 msgid "the colour profile is not an RGB profile ({})"
 msgstr "색 프로필이 RGB 프로필이 아닙니다({})"
 
 #. Translators: {} is the error of the conversion, as the
 #. program that converts colours words it.
-#: app/src/color.rs:312
+#: app/src/color.rs:319
 msgid "the colour profile cannot be converted to sRGB ({})"
 msgstr "색 프로필을 sRGB로 변환할 수 없습니다({})"
 
-#: app/src/color.rs:316
+#: app/src/color.rs:323
 msgid "reading the colour profile failed unexpectedly"
 msgstr "색 프로필을 읽는 중 예기치 않은 오류가 발생했습니다"
 
 #. Translators: {} is the system's error.
-#: app/src/color.rs:318
+#: app/src/color.rs:325
 msgid "cannot start a worker thread: {}"
 msgstr "작업 스레드를 시작할 수 없습니다: {}"
 
-#: app/src/color.rs:578
+#: app/src/color.rs:585
 msgid "Reading the slide's colour profile…"
 msgstr "슬라이드의 색 프로필을 읽는 중…"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:581
+#: app/src/color.rs:588
 msgid ""
 "Colour-managed: the slide's profile \"{}\" is converted to sRGB. Click to "
 "show the colours as scanned"
@@ -219,17 +219,17 @@ msgstr ""
 "보려면 클릭하세요"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:586
+#: app/src/color.rs:593
 msgid "Colours as scanned. Click to convert the slide's profile \"{}\" to sRGB"
 msgstr ""
 "스캔된 색 그대로입니다. 슬라이드의 프로필 \"{}\"에서 sRGB로 변환하려면 클릭하"
 "세요"
 
-#: app/src/color.rs:589
+#: app/src/color.rs:596
 msgid "Not colour-managed: {}"
 msgstr "색 관리 안 됨: {}"
 
-#: app/src/color.rs:634 app/src/export_dialog.rs:229
+#: app/src/color.rs:641 app/src/export_dialog.rs:240
 msgid "Stain normalisation is unavailable for this slide: {}"
 msgstr "이 슬라이드에서는 염색 정규화를 사용할 수 없습니다: {}"
 
@@ -433,31 +433,31 @@ msgstr[0] "그중 {n}개는 처리에 실패했습니다."
 
 #. Translators: {program} is a program that opens folders; {status}
 #. is how it ended, as the system says it ("exit status: 1").
-#: app/src/desktop.rs:208
+#: app/src/desktop.rs:207
 msgid "{program} failed ({status})"
 msgstr "{program} 실패({status})"
 
-#: app/src/desktop.rs:212
+#: app/src/desktop.rs:211
 msgid "no program to open folders was found"
 msgstr "폴더를 열 프로그램을 찾을 수 없습니다"
 
-#: app/src/desktop.rs:213
+#: app/src/desktop.rs:212
 msgid "{} no longer exists"
 msgstr "{}이(가) 더 이상 존재하지 않습니다"
 
-#: app/src/desktop.rs:215
+#: app/src/desktop.rs:214
 msgid "{} is not an absolute path"
 msgstr "{}은(는) 절대 경로가 아닙니다"
 
-#: app/src/desktop.rs:218
+#: app/src/desktop.rs:217
 msgid "{} has no parent folder"
 msgstr "{}에 상위 폴더가 없습니다"
 
-#: app/src/desktop.rs:372
+#: app/src/desktop.rs:375
 msgid "Could not show {} in the file manager"
 msgstr "파일 관리자에서 {}을(를) 표시할 수 없습니다"
 
-#: app/src/desktop.rs:380 app/src/desktop.rs:397
+#: app/src/desktop.rs:383 app/src/desktop.rs:400
 msgid "Could not open the file manager"
 msgstr "파일 관리자를 열 수 없습니다"
 
@@ -482,18 +482,18 @@ msgid "unknown packaging"
 msgstr "알 수 없는 패키징"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/export_dialog.rs:208
+#: app/src/export_dialog.rs:219
 msgid "Colour-managed: \"{}\" converted to sRGB"
 msgstr "색 관리됨: \"{}\"에서 sRGB로 변환"
 
-#: app/src/export_dialog.rs:212
+#: app/src/export_dialog.rs:223
 msgid "Colours as scanned; the slide's colour profile is embedded"
 msgstr "스캔된 색 그대로, 슬라이드의 색 프로필 포함"
 
 #. Translators: a note of the Export Image dialog. {letters} lists the
 #. letters (or characters) of labels people wrote on overlays (annotations,
 #. plugins) that the font of exported images does not have, such as "ș ț".
-#: app/src/export_dialog.rs:527
+#: app/src/export_dialog.rs:538
 msgid ""
 "This letter of the labels cannot be drawn into the image and is left blank: "
 "{letters}"
@@ -503,20 +503,20 @@ msgid_plural ""
 msgstr[0] ""
 "라벨에 쓰인 다음 문자는 이미지에 그릴 수 없어 빈칸으로 남습니다: {letters}"
 
-#: app/src/export_dialog.rs:775
+#: app/src/export_dialog.rs:786
 msgid "No scale bar: the slide has no pixel size."
 msgstr "스케일 바 없음: 슬라이드에 픽셀 크기가 없습니다."
 
 #. Translators: a step of the colour processing the export cannot
 #. apply.
-#: app/src/export_dialog.rs:805
+#: app/src/export_dialog.rs:816
 msgid "Not applied: {}"
 msgstr "적용되지 않음: {}"
 
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. A coarser level of the slide filled their areas.
-#: app/src/export_dialog.rs:821
+#: app/src/export_dialog.rs:832
 msgid ""
 "{n} tile of {total} could not be read; its area was filled from a lower-"
 "resolution level."
@@ -530,84 +530,84 @@ msgstr[0] ""
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. Their areas show the background.
-#: app/src/export_dialog.rs:831
+#: app/src/export_dialog.rs:842
 msgid "{n} tile of {total} could not be read and is left as background."
 msgid_plural ""
 "{n} tiles of {total} could not be read and are left as background."
 msgstr[0] "타일 {total}개 중 {n}개를 읽을 수 없어 배경으로 남겨 두었습니다."
 
-#: app/src/export_dialog.rs:1167
+#: app/src/export_dialog.rs:1181
 msgid "Open a slide to export an image"
 msgstr "이미지를 내보내려면 슬라이드를 여세요"
 
-#: app/src/export_dialog.rs:1357
+#: app/src/export_dialog.rs:1383
 msgid "Preview failed: {}"
 msgstr "미리 보기 실패: {}"
 
-#: app/src/export_dialog.rs:1382
+#: app/src/export_dialog.rs:1408
 msgid "The slide is no longer shown in this pane"
 msgstr "이 창에 더 이상 해당 슬라이드가 표시되지 않습니다"
 
 #. Translators: a file type in the Export Image dialog.
-#: app/src/export_dialog.rs:1389
+#: app/src/export_dialog.rs:1415
 msgid "PNG image"
 msgstr "PNG 이미지"
 
-#: app/src/export_dialog.rs:1390
+#: app/src/export_dialog.rs:1416
 msgid "JPEG image"
 msgstr "JPEG 이미지"
 
-#: app/src/export_dialog.rs:1391
+#: app/src/export_dialog.rs:1417
 msgid "TIFF image"
 msgstr "TIFF 이미지"
 
-#: app/src/export_dialog.rs:1418
+#: app/src/export_dialog.rs:1444
 msgid "Exporting {}"
 msgstr "{} 내보내는 중"
 
-#: app/src/export_dialog.rs:1470
+#: app/src/export_dialog.rs:1496
 msgid "{width} × {height} px, saved to {path}"
 msgstr "{width} × {height} px, {path}에 저장됨"
 
-#: app/src/export_dialog.rs:1477
+#: app/src/export_dialog.rs:1503
 msgid "Exported {}"
 msgstr "{}을(를) 내보냈습니다"
 
-#: app/src/export_dialog.rs:1485 app/src/save_copy.rs:618
+#: app/src/export_dialog.rs:1511 app/src/save_copy.rs:621
 msgid "{} is incomplete"
 msgstr "{}이(가) 완전하지 않습니다"
 
-#: app/src/export_dialog.rs:1491
+#: app/src/export_dialog.rs:1517
 msgid "Export cancelled"
 msgstr "내보내기를 취소했습니다"
 
-#: app/src/export_dialog.rs:1494
+#: app/src/export_dialog.rs:1520
 msgid "Could not export {}"
 msgstr "{}을(를) 내보낼 수 없습니다"
 
-#: app/src/export_dialog.rs:1522
+#: app/src/export_dialog.rs:1548
 msgid "No slide to copy in this pane"
 msgstr "이 창에 복사할 슬라이드가 없습니다"
 
-#: app/src/export_dialog.rs:1531
+#: app/src/export_dialog.rs:1557
 msgid "Copying the view…"
 msgstr "화면 복사 중…"
 
-#: app/src/export_dialog.rs:1564 app/src/export_dialog.rs:1576
+#: app/src/export_dialog.rs:1590 app/src/export_dialog.rs:1602
 msgid "Could not copy the view"
 msgstr "화면을 복사할 수 없습니다"
 
-#: app/src/export_dialog.rs:1586
+#: app/src/export_dialog.rs:1612
 msgid "Viewport image copied to the clipboard"
 msgstr "뷰포트 이미지를 클립보드에 복사했습니다"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1593
+#: app/src/export_dialog.rs:1619
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "대신 이미지 내보내기(Ctrl+E)로 화면을 파일로 저장하세요."
 
-#: app/src/export_dialog.rs:1596
+#: app/src/export_dialog.rs:1622
 msgid "Could not copy the image to the clipboard"
 msgstr "이미지를 클립보드에 복사할 수 없습니다"
 
@@ -666,47 +666,47 @@ msgstr "염색: {}"
 msgid "Browsing {}"
 msgstr "폴더 탐색: {}"
 
-#: app/src/file_ops.rs:719
+#: app/src/file_ops.rs:723
 msgid "Opening {}…"
 msgstr "{} 여는 중…"
 
-#: app/src/file_ops.rs:915
+#: app/src/file_ops.rs:919
 msgid "Could not show {} exactly as asked"
 msgstr "{}을(를) 요청한 그대로 표시할 수 없습니다"
 
-#: app/src/file_ops.rs:1018
+#: app/src/file_ops.rs:1020
 msgid "Could not open {name}: {error}"
 msgstr "{name}을(를) 열 수 없습니다: {error}"
 
-#: app/src/file_ops.rs:1025 app/src/launch.rs:957
+#: app/src/file_ops.rs:1027 app/src/launch.rs:998
 msgid "Could not open {}"
 msgstr "{}을(를) 열 수 없습니다"
 
-#: app/src/file_ops.rs:1084
+#: app/src/file_ops.rs:1086
 msgid "Opened {name} ({n} level)"
 msgid_plural "Opened {name} ({n} levels)"
 msgstr[0] "{name}을(를) 열었습니다(레벨 {n}개)"
 
-#: app/src/file_ops.rs:1121
+#: app/src/file_ops.rs:1123
 msgid "{n} focal plane"
 msgid_plural "{n} focal planes"
 msgstr[0] "초점면 {n}개"
 
 #. Translators: after the colon, the keys that step through the
 #. focal planes.
-#: app/src/file_ops.rs:1126
+#: app/src/file_ops.rs:1128
 msgid "{n} focal plane: {keys}"
 msgid_plural "{n} focal planes: {keys}"
 msgstr[0] "초점면 {n}개: {keys}"
 
-#: app/src/file_ops.rs:1135
+#: app/src/file_ops.rs:1137
 msgid "{n} time point"
 msgid_plural "{n} time points"
 msgstr[0] "시점 {n}개"
 
 #. Translators: after the colon, the keys that step through the
 #. time points.
-#: app/src/file_ops.rs:1140
+#: app/src/file_ops.rs:1142
 msgid "{n} time point: {keys}"
 msgid_plural "{n} time points: {keys}"
 msgstr[0] "시점 {n}개: {keys}"
@@ -714,96 +714,118 @@ msgstr[0] "시점 {n}개: {keys}"
 #. Translators: the name of a file type, as file managers show it (in
 #. the Type column, for example). Aperio, a maker of slide scanners,
 #. stays as it is.
-#: app/src/file_types/mod.rs:231
+#: app/src/file_types/mod.rs:253
 msgctxt "File type"
 msgid "Aperio whole-slide image"
 msgstr "Aperio 전체 슬라이드 이미지"
 
 #. Translators: the name of a file type in file managers. Hamamatsu (a
 #. maker of slide scanners) and NDPI (its format) stay as they are.
-#: app/src/file_types/mod.rs:234
+#: app/src/file_types/mod.rs:256
 msgctxt "File type"
 msgid "Hamamatsu NDPI whole-slide image"
 msgstr "Hamamatsu NDPI 전체 슬라이드 이미지"
 
 #. Translators: the name of a file type in file managers. Hamamatsu (a
 #. maker of slide scanners) and VMS (its format) stay as they are.
-#: app/src/file_types/mod.rs:237
+#: app/src/file_types/mod.rs:259
 msgctxt "File type"
 msgid "Hamamatsu VMS whole-slide image"
 msgstr "Hamamatsu VMS 전체 슬라이드 이미지"
 
 #. Translators: the name of a file type in file managers. Hamamatsu (a
 #. maker of slide scanners) and VMU (its format) stay as they are.
-#: app/src/file_types/mod.rs:240
+#: app/src/file_types/mod.rs:262
 msgctxt "File type"
 msgid "Hamamatsu VMU whole-slide image"
 msgstr "Hamamatsu VMU 전체 슬라이드 이미지"
 
 #. Translators: the name of a file type in file managers. Leica (a
 #. maker of slide scanners) and SCN (its format) stay as they are.
-#: app/src/file_types/mod.rs:243
+#: app/src/file_types/mod.rs:265
 msgctxt "File type"
 msgid "Leica SCN whole-slide image"
 msgstr "Leica SCN 전체 슬라이드 이미지"
 
 #. Translators: the name of a file type in file managers. MIRAX (the
 #. format of 3DHISTECH's slide scanners) stays as it is.
-#: app/src/file_types/mod.rs:246
+#: app/src/file_types/mod.rs:268
 msgctxt "File type"
 msgid "MIRAX whole-slide image"
 msgstr "MIRAX 전체 슬라이드 이미지"
 
 #. Translators: the name of a file type in file managers. Sakura, a
 #. maker of slide scanners, stays as it is.
-#: app/src/file_types/mod.rs:249
+#: app/src/file_types/mod.rs:271
 msgctxt "File type"
 msgid "Sakura whole-slide image"
 msgstr "Sakura 전체 슬라이드 이미지"
 
 #. Translators: the name of a file type in file managers. Ventana, a
 #. maker of slide scanners, stays as it is.
-#: app/src/file_types/mod.rs:252
+#: app/src/file_types/mod.rs:274
 msgctxt "File type"
 msgid "Ventana whole-slide image"
 msgstr "Ventana 전체 슬라이드 이미지"
 
 #. Translators: the name of a file type in file managers. Zeiss (a
 #. maker of slide scanners) and CZI (its format) stay as they are.
-#: app/src/file_types/mod.rs:255
+#: app/src/file_types/mod.rs:277
 msgctxt "File type"
 msgid "Zeiss CZI whole-slide image"
 msgstr "Zeiss CZI 전체 슬라이드 이미지"
 
+#. Translators: the name of a file type in file managers. Olympus (a
+#. maker of slide scanners, now Evident) and VSI (its format) stay as
+#. they are.
+#: app/src/file_types/mod.rs:281
+msgctxt "File type"
+msgid "Olympus VSI whole-slide image"
+msgstr "Olympus VSI 전체 슬라이드 이미지"
+
+#. Translators: the name of a file type in file managers. Leica (a
+#. maker of microscopes) and LIF (its format) stay as they are.
+#: app/src/file_types/mod.rs:284
+msgctxt "File type"
+msgid "Leica LIF microscopy image"
+msgstr "Leica LIF 현미경 이미지"
+
+#. Translators: the name of a file type in file managers. Philips (a
+#. maker of slide scanners) and iSyntax (its format) stay as they are.
+#: app/src/file_types/mod.rs:287
+msgctxt "File type"
+msgid "Philips iSyntax whole-slide image"
+msgstr "Philips iSyntax 전체 슬라이드 이미지"
+
 #. Translators: the name of a file type in file managers. Akoya (a
 #. maker of slide scanners) and QPTIFF (its format) stay as they are.
-#: app/src/file_types/mod.rs:258
+#: app/src/file_types/mod.rs:290
 msgctxt "File type"
 msgid "Akoya QPTIFF whole-slide image"
 msgstr "Akoya QPTIFF 전체 슬라이드 이미지"
 
 #. Translators: the name of a file type in file managers. BigTIFF, the
 #. variant of TIFF for very large images, stays as it is.
-#: app/src/file_types/mod.rs:261
+#: app/src/file_types/mod.rs:293
 msgctxt "File type"
 msgid "BigTIFF image"
 msgstr "BigTIFF 이미지"
 
 #. Translators: the kind of program, under its name in application menus.
-#: app/src/file_types/mod.rs:463
+#: app/src/file_types/mod.rs:495
 msgctxt "Desktop entry"
 msgid "Whole-slide image viewer"
 msgstr "전체 슬라이드 이미지 뷰어"
 
 #. Translators: a tooltip in application menus.
-#: app/src/file_types/mod.rs:465
+#: app/src/file_types/mod.rs:497
 msgctxt "Desktop entry"
 msgid "View whole-slide images with OpenSlide-powered tile rendering"
 msgstr "OpenSlide 기반 타일 렌더링으로 전체 슬라이드 이미지 보기"
 
 #. Translators: search words for application menus, separated by
 #. semicolons; keep the English ones and add your language's.
-#: app/src/file_types/mod.rs:468
+#: app/src/file_types/mod.rs:500
 msgctxt "Desktop entry"
 msgid "whole-slide;wsi;pathology;microscopy;openslide;microbiology"
 msgstr ""
@@ -812,14 +834,14 @@ msgstr ""
 
 #. Translators: eov's one-line summary in software centres (GNOME
 #. Software, KDE Discover, Flathub), next to its name. No full stop.
-#: app/src/file_types/mod.rs:480
+#: app/src/file_types/mod.rs:512
 msgctxt "AppStream"
 msgid "Fast desktop viewer for whole-slide images"
 msgstr "전체 슬라이드 이미지를 위한 빠른 데스크톱 뷰어"
 
 #. Translators: the description of eov in software centres (GNOME
 #. Software, KDE Discover, Flathub). eov, Rust and WSI stay as they are.
-#: app/src/file_types/mod.rs:483
+#: app/src/file_types/mod.rs:515
 msgctxt "AppStream"
 msgid ""
 "eov is a desktop viewer for whole-slide images built in Rust. It fills a "
@@ -1987,7 +2009,7 @@ msgid "Save the stain target"
 msgstr "염색 목표 저장"
 
 #: app/src/host_ui/stain_targets.rs:141 app/src/host_ui/stain_targets.rs:166
-#: app/src/stain_target.rs:122
+#: app/src/stain_target.rs:124
 msgid "Stain target"
 msgstr "염색 목표"
 
@@ -2011,22 +2033,22 @@ msgstr "이 파일은 염색 목표로 사용할 수 없습니다"
 msgid "Could not load the stain target"
 msgstr "염색 목표를 불러올 수 없습니다"
 
-#: app/src/host_ui/stain_targets.rs:191
+#: app/src/host_ui/stain_targets.rs:192
 msgid "Normalising to \"{}\""
 msgstr "\"{}\" 기준으로 정규화 중"
 
-#: app/src/host_ui/stain_targets.rs:192
+#: app/src/host_ui/stain_targets.rs:193
 msgid "Normalising to the reference H&E (Macenko)"
 msgstr "참조 H&E(Macenko) 기준으로 정규화 중"
 
-#: app/src/host_ui/stain_targets.rs:197
+#: app/src/host_ui/stain_targets.rs:198
 msgid "Could not change the stain target"
 msgstr "염색 목표를 변경할 수 없습니다"
 
 #. Translators: "exports follow" means that exported images with
 #. stain normalisation on are mapped onto this appearance too; it
 #. does not mean that a list of exports comes next.
-#: app/src/host_ui/stain_targets.rs:218
+#: app/src/host_ui/stain_targets.rs:221
 msgid ""
 "Every pane with stain normalisation on maps its slide onto this appearance; "
 "exports follow."
@@ -2252,13 +2274,13 @@ msgid "The language could not be saved for the next start: {}"
 msgstr "다음 시작 때 사용할 언어를 저장할 수 없습니다: {}"
 
 #. Translators: the status bar's text when there is nothing to report.
-#: app/src/i18n.rs:414 app/ui/app-window.slint:90
+#: app/src/i18n.rs:414 app/ui/app-window.slint:91
 msgctxt "AppWindow"
 msgid "Ready"
 msgstr "준비"
 
 #. Translators: a length in inches ("1.00 in").
-#: app/src/interaction/measure.rs:238 app/src/ui_update.rs:864
+#: app/src/interaction/measure.rs:238 app/src/ui_update.rs:878
 msgid "{} in"
 msgstr "{} in"
 
@@ -2267,35 +2289,35 @@ msgstr "{} in"
 msgid "{} in²"
 msgstr "{} in²"
 
-#: app/src/launch.rs:277
+#: app/src/launch.rs:290
 msgid "{} is not a number"
 msgstr "{}은(는) 숫자가 아닙니다"
 
-#: app/src/launch.rs:278
+#: app/src/launch.rs:291
 msgid "{} is not a finite number"
 msgstr "{}은(는) 유한한 숫자가 아닙니다"
 
-#: app/src/launch.rs:279
+#: app/src/launch.rs:292
 msgid "{} is negative"
 msgstr "{}은(는) 음수입니다"
 
 #. Translators: "px" (pixels) and "um" (micrometres) are typed as
 #. they are.
-#: app/src/launch.rs:283
+#: app/src/launch.rs:296
 msgid "unknown unit {unit} in {text} (use px or um)"
 msgstr "{text}의 단위 {unit}을(를) 알 수 없습니다(px 또는 um 사용)"
 
-#: app/src/launch.rs:288
+#: app/src/launch.rs:301
 msgid "{text} is out of range (more than 0, at most {max})"
 msgstr "{text}이(가) 범위를 벗어났습니다(0 초과, {max} 이하)"
 
-#: app/src/launch.rs:292
+#: app/src/launch.rs:305
 msgid "links cannot open devices"
 msgstr "링크로 장치를 열 수 없습니다"
 
 #. Translators: trusted_link_servers and config.toml are names in
 #. eov's settings file; keep them as they are.
-#: app/src/launch.rs:296
+#: app/src/launch.rs:309
 msgid ""
 "links to network folders are only followed for servers listed in "
 "trusted_link_servers in config.toml ({} is not)"
@@ -2303,73 +2325,86 @@ msgstr ""
 "네트워크 폴더 링크는 config.toml의 trusted_link_servers에 나열된 서버인 경우"
 "에만 엽니다({}은(는) 목록에 없음)"
 
-#: app/src/launch.rs:299
+#. Translators: a link (eov://…) asked to open a slide from a
+#. server (an address such as omero://server/…), which eov does
+#. only for servers the user listed. trusted_link_servers and
+#. config.toml are names in eov's settings file; keep them as
+#. they are.
+#: app/src/launch.rs:318
+msgid ""
+"links to slides on servers are only followed for servers listed in "
+"trusted_link_servers in config.toml ({} is not)"
+msgstr ""
+"서버에 있는 슬라이드 링크는 config.toml의 trusted_link_servers에 나열된 서버"
+"인 경우에만 엽니다({}은(는) 목록에 없음)"
+
+#: app/src/launch.rs:321
 msgid "not an eov link"
 msgstr "eov 링크가 아닙니다"
 
 #. Translators: "eov://open?path=…" is how a link looks; keep
 #. it as it is.
-#: app/src/launch.rs:304
+#: app/src/launch.rs:326
 msgid "unknown action {} (links look like eov://open?path=…)"
 msgstr "알 수 없는 동작 {}(링크 형식: eov://open?path=…)"
 
 #. Translators: about a link (eov://…) whose text is broken:
 #. "%" must be followed by two hexadecimal digits.
-#: app/src/launch.rs:311
+#: app/src/launch.rs:333
 msgid "a % is not followed by two hex digits"
 msgstr "% 뒤에 16진수 두 자리가 없습니다"
 
-#: app/src/launch.rs:313
+#: app/src/launch.rs:335
 msgid "the path is not valid UTF-8"
 msgstr "경로가 올바른 UTF-8이 아닙니다"
 
 #. Translators: a "file URI" is a "file://…" address, as file
 #. managers pass files.
-#: app/src/launch.rs:317
+#: app/src/launch.rs:339
 msgid "not a valid file URI ({})"
 msgstr "올바른 파일 URI가 아닙니다({})"
 
-#: app/src/launch.rs:319
+#: app/src/launch.rs:341
 msgid "not a file URI"
 msgstr "파일 URI가 아닙니다"
 
-#: app/src/launch.rs:321
+#: app/src/launch.rs:343
 msgid "the file is on another computer ({})"
 msgstr "파일이 다른 컴퓨터에 있습니다({})"
 
-#: app/src/launch.rs:323
+#: app/src/launch.rs:345
 msgid "not a local file"
 msgstr "로컬 파일이 아닙니다"
 
 #. Translators: "path=…" is the part of the link that names
 #. the slide; keep it as it is.
-#: app/src/launch.rs:327
+#: app/src/launch.rs:349
 msgid "the link names no slide (path=…)"
 msgstr "링크에 슬라이드가 지정되지 않았습니다(path=…)"
 
-#: app/src/launch.rs:330
+#: app/src/launch.rs:352
 msgid "the slide's path must be absolute, not {}"
 msgstr "슬라이드 경로는 절대 경로여야 합니다: {}"
 
-#: app/src/launch.rs:332
+#: app/src/launch.rs:354
 msgid "give x and y in the same unit"
 msgstr "x와 y를 같은 단위로 지정하세요"
 
-#: app/src/launch.rs:333
+#: app/src/launch.rs:355
 msgid "the link gives only one of x and y"
 msgstr "링크에 x와 y 중 하나만 지정되어 있습니다"
 
-#: app/src/launch.rs:334
+#: app/src/launch.rs:356
 msgid "no such file or folder"
 msgstr "파일이나 폴더가 없습니다"
 
 #. Translators: about --goto and --zoom on the command line,
 #. given without a slide to open.
-#: app/src/launch.rs:338
+#: app/src/launch.rs:360
 msgid "there is no slide to show at that place"
 msgstr "해당 위치를 표시할 슬라이드가 없습니다"
 
-#: app/src/launch.rs:862
+#: app/src/launch.rs:903
 msgid ""
 "The slide records no pixel size, so a position in micrometres cannot be "
 "found."
@@ -2379,12 +2414,12 @@ msgstr ""
 
 #. Translators: a position (x, y) on the slide, then the
 #. slide's size.
-#: app/src/launch.rs:872
+#: app/src/launch.rs:913
 msgid "{x}, {y} is outside the slide ({width} × {height} pixels)."
 msgstr "{x}, {y} 위치는 슬라이드 밖에 있습니다({width} × {height} 픽셀)."
 
 #. Translators: a magnification such as "20x" follows "at".
-#: app/src/launch.rs:880
+#: app/src/launch.rs:921
 msgid ""
 "The slide records neither its objective nor its pixel size, so it cannot be "
 "shown at {}."
@@ -2394,7 +2429,7 @@ msgstr ""
 
 #. Translators: {n} (2 or more) of the files given on the
 #. command line or handed over could not be opened.
-#: app/src/launch.rs:964
+#: app/src/launch.rs:1005
 msgid "Could not open {n} of the given files"
 msgid_plural "Could not open {n} of the given files"
 msgstr[0] "지정한 파일 중 {n}개를 열 수 없습니다"
@@ -2402,15 +2437,15 @@ msgstr[0] "지정한 파일 중 {n}개를 열 수 없습니다"
 #. Translators: a line of the list of files (or links)
 #. that could not be opened: the file as it was given,
 #. then why.
-#: app/src/launch.rs:974
+#: app/src/launch.rs:1015
 msgid "{file}: {reason}"
 msgstr "{file}: {reason}"
 
-#: app/src/main.rs:400
+#: app/src/main.rs:401
 msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr "GPU 렌더러를 사용할 수 없어 CPU 렌더러로 슬라이드를 그립니다"
 
-#: app/src/main.rs:460
+#: app/src/main.rs:461
 msgid "Unknown language"
 msgstr "알 수 없는 언어"
 
@@ -2547,6 +2582,26 @@ msgstr ""
 #: app/src/model_store/mod.rs:1108
 msgid "the model's main file went missing from the store"
 msgstr "모델의 주 파일이 저장소에서 사라졌습니다"
+
+#. Translators: in the Open Address dialog; after "with", the beginnings
+#. of the addresses the installed plugins open, such as "omero://".
+#: app/src/open_address.rs:32
+msgid ""
+"The address of a slide on an image server. Installed plugins open addresses "
+"that start with {}."
+msgstr ""
+"이미지 서버에 있는 슬라이드의 주소입니다. 설치된 플러그인은 {}(으)로 시작하"
+"는 주소를 엽니다."
+
+#. Translators: in the Open Address dialog, when what was typed is
+#. not an address such as omero://server/image/1.
+#: app/src/open_address.rs:51
+msgid "{} is not the address of a slide (scheme://…)"
+msgstr "{}은(는) 슬라이드 주소가 아닙니다(scheme://…)"
+
+#: app/src/open_address.rs:57
+msgid "No installed plugin opens {} addresses"
+msgstr "{} 주소를 여는 설치된 플러그인이 없습니다"
 
 #: app/src/plugin_runtime/contributions.rs:74
 msgid "Hotkey '{key}' of {owner} was ignored: it is an empty key."
@@ -3328,20 +3383,20 @@ msgstr ""
 
 #. Translators: the size of the region of interest, then the position
 #. of its top-left corner on the slide.
-#: app/src/save_copy.rs:366
+#: app/src/save_copy.rs:369
 msgid "{width} × {height} px at {x}, {y}"
 msgstr "{x}, {y} 위치의 {width} × {height} px"
 
-#: app/src/save_copy.rs:489
+#: app/src/save_copy.rs:492
 msgid "Saving {}"
 msgstr "{} 저장 중"
 
-#: app/src/save_copy.rs:501
+#: app/src/save_copy.rs:504
 msgid "{done} of {n} tile"
 msgid_plural "{done} of {n} tiles"
 msgstr[0] "타일 {done}/{n}개"
 
-#: app/src/save_copy.rs:592 app/src/slide_info.rs:127
+#: app/src/save_copy.rs:595 app/src/slide_info.rs:127
 msgid "{n} level"
 msgid_plural "{n} levels"
 msgstr[0] "레벨 {n}개"
@@ -3350,32 +3405,32 @@ msgstr[0] "레벨 {n}개"
 #. macro and thumbnail images and with no properties but the
 #. pixel size, objective power and stain; text or marks
 #. inside the scanned tissue image are kept.
-#: app/src/save_copy.rs:600
+#: app/src/save_copy.rs:603
 msgid "de-identified"
 msgstr "비식별화됨"
 
 #. Translators: facts about the copy ("1024 × 768 px, 3
 #. levels, 12 MB"), then where it was saved.
-#: app/src/save_copy.rs:605
+#: app/src/save_copy.rs:608
 msgid "{facts}, saved to {path}"
 msgstr "{facts}, {path}에 저장됨"
 
-#: app/src/save_copy.rs:611
+#: app/src/save_copy.rs:614
 msgid "Saved {}"
 msgstr "{}을(를) 저장했습니다"
 
-#: app/src/save_copy.rs:627
+#: app/src/save_copy.rs:630
 msgid "Copy cancelled; nothing was saved"
 msgstr "복사를 취소했습니다. 저장된 내용은 없습니다"
 
-#: app/src/save_copy.rs:630
+#: app/src/save_copy.rs:633
 msgid "Could not save {}"
 msgstr "{}을(를) 저장할 수 없습니다"
 
 #. Translators: {n} tiles of the slide could not be read for a copy
 #. of it (the form follows {n}); {total} is the number of tiles of
 #. the copy. The copy shows the slide's background colour there.
-#: app/src/save_copy.rs:648
+#: app/src/save_copy.rs:651
 msgid ""
 "{n} tile of {total} could not be read from the slide and shows its "
 "background colour."
@@ -3387,36 +3442,36 @@ msgstr[0] ""
 "시됩니다."
 
 #. Translators: {error} says why the slide's label image was not copied.
-#: app/src/save_copy.rs:668
+#: app/src/save_copy.rs:671
 msgid "the label image was not copied: {error}"
 msgstr "라벨 이미지를 복사하지 못했습니다: {error}"
 
 #. Translators: {error} says why the slide's macro image (a photo of
 #. the whole glass) was not copied.
-#: app/src/save_copy.rs:671
+#: app/src/save_copy.rs:674
 msgid "the macro image was not copied: {error}"
 msgstr "매크로 이미지를 복사하지 못했습니다: {error}"
 
 #. Translators: {error} says why the slide's thumbnail image was not copied.
-#: app/src/save_copy.rs:673
+#: app/src/save_copy.rs:676
 msgid "the thumbnail image was not copied: {error}"
 msgstr "썸네일 이미지를 복사하지 못했습니다: {error}"
 
 #. Translators: an extra image of the slide, by the name the file
 #. gives it ({name}, not translated), was not copied; {error} says why.
-#: app/src/save_copy.rs:677
+#: app/src/save_copy.rs:680
 msgid "the extra image {name} was not copied: {error}"
 msgstr "추가 이미지 {name}을(를) 복사하지 못했습니다: {error}"
 
 #. Translators: {error} says why the slide's colour profile
 #. was not copied.
-#: app/src/save_copy.rs:685
+#: app/src/save_copy.rs:688
 msgid "the ICC profile was not copied: {error}"
 msgstr "ICC 프로필을 복사하지 못했습니다: {error}"
 
 #. Translators: a file type: a TIFF file holding the slide at
 #. several resolutions.
-#: app/src/save_copy.rs:696
+#: app/src/save_copy.rs:699
 msgid "Pyramidal TIFF"
 msgstr "피라미드 TIFF"
 
@@ -3788,11 +3843,11 @@ msgid "Aligned {n} slide from landmarks"
 msgid_plural "Aligned {n} slides from landmarks"
 msgstr[0] "랜드마크로 슬라이드 {n}개를 정렬했습니다"
 
-#: app/src/stain_target.rs:158
+#: app/src/stain_target.rs:160
 msgid "not a stain target: {}"
 msgstr "염색 목표가 아닙니다: {}"
 
-#: app/src/stain_target.rs:160
+#: app/src/stain_target.rs:162
 msgid "the stain target was saved by a newer eov (format {})"
 msgstr "더 새로운 eov에서 저장한 염색 목표입니다(형식 {})"
 
@@ -3914,19 +3969,25 @@ msgid "{shown} of {n} item"
 msgid_plural "{shown} of {n} items"
 msgstr[0] "항목 {n}개 중 {shown}개"
 
-#: app/src/ui_update.rs:686 app/src/ui_update.rs:747
+#: app/src/ui_update.rs:686 app/src/ui_update.rs:761
 msgid "Open Folder…"
 msgstr "폴더 열기…"
 
-#: app/src/ui_update.rs:696
+#. Translators: a menu item that opens a slide on an image
+#. server by its address (omero://server/…), not a file.
+#: app/src/ui_update.rs:699
+msgid "Open Address…"
+msgstr "주소 열기…"
+
+#: app/src/ui_update.rs:710
 msgid "No recent files"
 msgstr "최근 파일 없음"
 
-#: app/src/ui_update.rs:727
+#: app/src/ui_update.rs:741
 msgid "Clear Recent Files"
 msgstr "최근 파일 목록 지우기"
 
-#: app/src/ui_update.rs:757
+#: app/src/ui_update.rs:771
 msgid "No opened folders"
 msgstr "연 폴더 없음"
 
@@ -5363,119 +5424,119 @@ msgstr ""
 msgid "100% = 1 image pixel per display pixel"
 msgstr "100% = 디스플레이 픽셀 1개당 이미지 픽셀 1개"
 
-#: app/ui/app-window.slint:159 app/ui/app-window.slint:2064
+#: app/ui/app-window.slint:160 app/ui/app-window.slint:2091
 msgctxt "AppWindow"
 msgid "Confirm"
 msgstr "확인"
 
-#: app/ui/app-window.slint:160 app/ui/app-window.slint:2000
+#: app/ui/app-window.slint:161 app/ui/app-window.slint:2027
 msgctxt "AppWindow"
 msgid "Cancel"
 msgstr "취소"
 
-#: app/ui/app-window.slint:297
+#: app/ui/app-window.slint:304
 msgctxt "AppWindow"
 msgid "Distance"
 msgstr "거리"
 
-#: app/ui/app-window.slint:315
+#: app/ui/app-window.slint:322
 msgctxt "AppWindow"
 msgid "A–Z"
 msgstr "이름순"
 
-#: app/ui/app-window.slint:867
+#: app/ui/app-window.slint:879
 msgctxt "AppWindow"
 msgid "Close"
 msgstr "닫기"
 
-#: app/ui/app-window.slint:875
+#: app/ui/app-window.slint:887
 msgctxt "AppWindow"
 msgid "Close Others"
 msgstr "다른 탭 닫기"
 
-#: app/ui/app-window.slint:883
+#: app/ui/app-window.slint:895
 msgctxt "AppWindow"
 msgid "Close to the Right"
 msgstr "오른쪽 탭 닫기"
 
-#: app/ui/app-window.slint:891
+#: app/ui/app-window.slint:903
 msgctxt "AppWindow"
 msgid "Close All"
 msgstr "모두 닫기"
 
-#: app/ui/app-window.slint:899 app/ui/app-window.slint:1186
+#: app/ui/app-window.slint:911 app/ui/app-window.slint:1198
 msgctxt "AppWindow"
 msgid "Open Containing Folder"
 msgstr "포함 폴더 열기"
 
-#: app/ui/app-window.slint:907 app/ui/app-window.slint:1194
+#: app/ui/app-window.slint:919 app/ui/app-window.slint:1206
 msgctxt "AppWindow"
 msgid "Copy Path"
 msgstr "경로 복사"
 
-#: app/ui/app-window.slint:915
+#: app/ui/app-window.slint:927
 msgctxt "AppWindow"
 msgid "Slide Information"
 msgstr "슬라이드 정보"
 
-#: app/ui/app-window.slint:923
+#: app/ui/app-window.slint:935
 msgctxt "AppWindow"
 msgid "Save a Copy of the Slide…"
 msgstr "슬라이드 사본 저장…"
 
-#: app/ui/app-window.slint:931
+#: app/ui/app-window.slint:943
 msgctxt "AppWindow"
 msgid "Split Right"
 msgstr "오른쪽으로 분할"
 
-#: app/ui/app-window.slint:1170
+#: app/ui/app-window.slint:1182
 msgctxt "AppWindow"
 msgid "Open"
 msgstr "열기"
 
-#: app/ui/app-window.slint:1178
+#: app/ui/app-window.slint:1190
 msgctxt "AppWindow"
 msgid "Open in New Tab"
 msgstr "새 탭에서 열기"
 
 #. The border's colour, for assistive technology.
-#: app/ui/app-window.slint:1376
+#: app/ui/app-window.slint:1388
 msgctxt "AppWindow"
 msgid "Error"
 msgstr "오류"
 
 #. The border's colour, for assistive technology.
-#: app/ui/app-window.slint:1376
+#: app/ui/app-window.slint:1388
 msgctxt "AppWindow"
 msgid "Warning"
 msgstr "경고"
 
-#: app/ui/app-window.slint:1425 app/ui/app-window.slint:1444
+#: app/ui/app-window.slint:1437 app/ui/app-window.slint:1456
 msgctxt "AppWindow"
 msgid "Bilinear (Low Quality)"
 msgstr "쌍선형(낮은 품질)"
 
-#: app/ui/app-window.slint:1460 app/ui/app-window.slint:1479
+#: app/ui/app-window.slint:1472 app/ui/app-window.slint:1491
 msgctxt "AppWindow"
 msgid "Trilinear (Balanced)"
 msgstr "삼선형(균형)"
 
-#: app/ui/app-window.slint:1495 app/ui/app-window.slint:1514
+#: app/ui/app-window.slint:1507 app/ui/app-window.slint:1526
 msgctxt "AppWindow"
 msgid "Lanczos-3 (High Quality)"
 msgstr "Lanczos-3(높은 품질)"
 
-#: app/ui/app-window.slint:1537 app/ui/app-window.slint:1556
+#: app/ui/app-window.slint:1549 app/ui/app-window.slint:1568
 msgctxt "AppWindow"
 msgid "Show Pixels Above 100%"
 msgstr "100% 초과 시 픽셀 표시"
 
-#: app/ui/app-window.slint:1938 app/ui/app-window.slint:1968
+#: app/ui/app-window.slint:1965 app/ui/app-window.slint:1995
 msgctxt "AppWindow"
 msgid "Lanczos Filtering (CPU)"
 msgstr "Lanczos 필터링(CPU)"
 
-#: app/ui/app-window.slint:1976
+#: app/ui/app-window.slint:2003
 msgctxt "AppWindow"
 msgid ""
 "Lanczos-3 filtering on the CPU renderer is very slow and will significantly "
@@ -5489,7 +5550,7 @@ msgstr ""
 "\n"
 "그래도 사용하시겠습니까?"
 
-#: app/ui/app-window.slint:2033 app/ui/app-window.slint:2049
+#: app/ui/app-window.slint:2060 app/ui/app-window.slint:2076
 msgctxt "AppWindow"
 msgid "Use Trilinear"
 msgstr "삼선형 사용"
@@ -6742,6 +6803,26 @@ msgstr "확대"
 msgctxt "ZoomSlider"
 msgid "Zoom out"
 msgstr "축소"
+
+#: app/ui/open-address-dialog.slint:24 app/ui/open-address-dialog.slint:51
+msgctxt "OpenAddressDialog"
+msgid "Open Address"
+msgstr "주소 열기"
+
+#: app/ui/open-address-dialog.slint:85
+msgctxt "OpenAddressDialog"
+msgid "Address"
+msgstr "주소"
+
+#: app/ui/open-address-dialog.slint:108 app/ui/open-address-dialog.slint:120
+msgctxt "OpenAddressDialog"
+msgid "Cancel"
+msgstr "취소"
+
+#: app/ui/open-address-dialog.slint:135 app/ui/open-address-dialog.slint:147
+msgctxt "OpenAddressDialog"
+msgid "Open"
+msgstr "열기"
 
 #: app/ui/panes.slint:327
 msgctxt "PaneView"

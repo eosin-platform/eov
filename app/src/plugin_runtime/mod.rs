@@ -866,7 +866,29 @@ mod tests {
         std::fs::write(&other, "not a board").unwrap();
         let error = eov_common::WsiFile::open(&other).unwrap_err().to_string();
         assert!(error.contains(example_plugin::CHECKER_HEADER), "{error}");
+
+        // Its scheme opens addresses; their identity is the plugin's id of
+        // the image, whichever address reached it.
+        assert_eq!(manifest.slide_formats[0].schemes, ["excheck"]);
+        assert!(eov_common::wsi::external::external_schemes().contains(&"excheck".to_string()));
+        let remote = eov_common::WsiFile::open("excheck://example/board").unwrap();
+        assert!(remote.is_remote());
+        assert_eq!(remote.properties().filename, "board");
+        assert_eq!(
+            remote.read_region(255, 0, 0, 2, 1).unwrap()[..8],
+            pixels[..8],
+            "the same board"
+        );
+        assert_eq!(
+            remote.remote_identity().as_deref(),
+            Some("example-checker:example/board")
+        );
+        let key = remote.identity().unwrap().key().to_string();
+        let same = eov_common::WsiFile::open("EXCHECK://example/board/").unwrap();
+        assert_eq!(same.identity().unwrap().key(), key);
+        assert_ne!(wsi.identity().unwrap().key(), key, "files are hashed");
         rt.disable(&manifest.id);
+        assert!(eov_common::WsiFile::open("excheck://example/board2").is_err());
     }
 
     #[test]

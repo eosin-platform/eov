@@ -55,7 +55,7 @@ Findings marked *re-verified* were checked again directly in the source by the l
 
 ## Status after the 1.0 improvement pass
 
-*Updated 2026-11-28 (SH-10), at `eov` @ `e6da39c`, version 1.1.1 (eov, eov-common and eov-plugin-api).*
+*Updated 2026-11-28 (slide formats), at `eov` @ `52ef8b8`, version 1.1.1 (eov, eov-common and eov-plugin-api).*
 
 The findings in §§3–13 describe the audited 0.4.9 revision and are left as written. This section records what the 1.0 pass changed. "Where" lists the commits in this repository that made the change. For the annotations, cellaris and gamepad submodules it lists the superproject commits that recorded the submodule; the fixes themselves are commits in those repositories. eovae lives in this repository.
 
@@ -76,10 +76,7 @@ The findings in §§3–13 describe the audited 0.4.9 revision and are left as w
 
 ### What is still open
 
-- §14.3 **Philips iSyntax** (not done): Plugins can now add slide formats (`[[slide_formats]]`); a reader needs a library outside OpenSlide (e.g. libisyntax), and none ships.
-- §14.3 **Olympus/Evident VSI, Leica LIF** (not done): Plugins can now add slide formats; a reader needs a Bio-Formats-class library, and none ships.
-- §14.3 **Z-stacks / focal planes** (partly): OME-TIFF Z-stacks and time series: Ctrl+↑/↓ and the HUD's Z stepper step through the focal planes, Ctrl+→/← and the T stepper through the time points, with the minimap, copies, Slide Information and the Channels panel following. Vendor Z-stacks (NDPI, VMS, multi-focal DICOM) are read through OpenSlide, which exposes one plane.
-- §14.3 **Remote slides (DICOMweb, HTTP, OMERO)** (not done): Out of scope for the offline host; slide-format plugins are the way (the audit's suggestion), but eov opens only files through them so far, not URIs.
+- §14.3 **Remote slides (DICOMweb, HTTP, OMERO)** (partly): Plugins read slide addresses (`scheme://…`, declared in the manifest): from the command line, Open Address…, links and scripts (only servers in trusted_link_servers), their own panels (Host::open_file) and the headless commands; the slide's identity is the plugin's. No plugin for a server (OMERO, DICOMweb) ships.
 - §14.4 **Signed binaries and metadata** (partly): Verification and signing steps exist; no release key or certificates are configured yet (owner action).
 
 ### Per-finding status
@@ -291,7 +288,7 @@ The findings in §§3–13 describe the audited 0.4.9 revision and are left as w
 | Cell counting tool | Done | annotations | Click, Shift+click and Alt+click classes; per-class tallies, densities with intervals, two-class indices (Ki-67, PD-L1 TPS) and the PD-L1 combined positive score. |
 | HPF / field-area reticle | Done | annotations | From field number and objective, or mm²; stamping. |
 | Measurements on annotations | Done | annotations | In µm space, with missing or anisotropic MPP stated; CSV export. |
-| Interchange formats | Done | `08418ea` `124f85f` + annotations | GeoJSON (QuPath), ASAP and ImageScope XML in both directions, NDPA import, and DICOM Microscopy Bulk Simple Annotations in both directions (2D; what the standard has no place for, such as holes and text, is kept in private attributes for eov round trips). DICOM SR is not read or written. |
+| Interchange formats | Done | `08418ea` `124f85f` + annotations | GeoJSON (QuPath), ASAP and ImageScope XML in both directions, NDPA import, and DICOM Microscopy Bulk Simple Annotations in both directions (2D; what the standard has no place for, such as holes and text, is kept in private attributes for eov round trips). DICOM structured reports with image annotations (TID 1500) are read (Comprehensive, Comprehensive 3D, Enhanced and Extensible SR) and written (Comprehensive 3D SR, for DICOM slides; lines and arrows are left out, and no third-party reader was run). |
 | Review and provenance | Done | annotations | Author, timestamps, status, locking, comment threads, an audit table, blinded copies and a second-reader comparison. |
 | Annotation-driven dataset extraction | Done | `bb7fd46` | GeoJSON regions select and label patches; class masks are written. |
 | External analysis results as overlays | Done | `29d9d53` `55d9886` + annotations | Detections import as GeoJSON annotations into the retained overlay store; heat maps (PNG, JPEG, TIFF) are placed over the slide by fit, downsample or pixel size, coloured, and kept per slide. |
@@ -301,12 +298,12 @@ The findings in §§3–13 describe the audited 0.4.9 revision and are left as w
 
 | Feature | Status | Where | Notes |
 |---|---|---|---|
-| Multichannel fluorescence / OME-TIFF | Done | `076ae1d` `bf47c9e` | OME-TIFF (BigTIFF, pyramids, common compressions) and Akoya QPTIFF, additive channel compositing with colour, window and gamma, a Channels panel kept per slide; CZI fluorescence is not read. |
-| Philips iSyntax | **Not done** | `89f2f08` | Plugins can now add slide formats (`[[slide_formats]]`); a reader needs a library outside OpenSlide (e.g. libisyntax), and none ships. |
-| Olympus/Evident VSI, Leica LIF | **Not done** | `89f2f08` | Plugins can now add slide formats; a reader needs a Bio-Formats-class library, and none ships. |
+| Multichannel fluorescence / OME-TIFF | Done | `076ae1d` `bf47c9e` | OME-TIFF (BigTIFF, pyramids, common compressions) and Akoya QPTIFF, additive channel compositing with colour, window and gamma, a Channels panel kept per slide. Fluorescence VSI, LIF and CZI (JPEG XR included) are read by eov's own readers (common/src/formats). |
+| Philips iSyntax | Done | `98dac30` | Read by eov's own reader, a port of parts of libisyntax (BSD-2-Clause): iSyntax 1 with compression method 16, the whole pyramid, ICC profile, label and macro; decoded coefficients match libisyntax's published reference tile. iSyntax 2 and method 19 are refused, and Philips' sharpening settings are not applied. |
+| Olympus/Evident VSI, Leica LIF | Done | `16d236d` `8b03602` | Read by eov's own readers: brightfield and fluorescence, Z-stacks and time series, pyramids, tile scans (LIF) and several scanned areas (VSI); VSI tiles as raw, JPEG, JPEG 2000 (eov's own decoder), PNG or BMP. What is left is in TODO.md. |
 | DICOM WSI series | Done | `7849eee` `0359c50` | A series is listed and extracted once. |
-| Z-stacks / focal planes | **Partly** | `52a367f` `5841b18` `8f2206b` | OME-TIFF Z-stacks and time series: Ctrl+↑/↓ and the HUD's Z stepper step through the focal planes, Ctrl+→/← and the T stepper through the time points, with the minimap, copies, Slide Information and the Channels panel following. Vendor Z-stacks (NDPI, VMS, multi-focal DICOM) are read through OpenSlide, which exposes one plane. |
-| Remote slides (DICOMweb, HTTP, OMERO) | **Not done** | `89f2f08` | Out of scope for the offline host; slide-format plugins are the way (the audit's suggestion), but eov opens only files through them so far, not URIs. |
+| Z-stacks / focal planes | Done | `52a367f` `5841b18` `8f2206b` `280d96e` `0c21d4b` | OME-TIFF, VSI, LIF and CZI Z-stacks and time series: Ctrl+↑/↓ and the HUD's Z stepper step through the focal planes, Ctrl+→/← and the T stepper through the time points, with the minimap, copies, Slide Information and the Channels panel following. The other focal planes of NDPI and VMS slides, which OpenSlide leaves out, are decoded by eov (common/src/formats/zplanes), and DICOM series with several focal planes, which OpenSlide refuses, are read by eov's own reader (common/src/formats/dicom). No real multi-plane NDPI, VMS or DICOM file was available to check them. |
+| Remote slides (DICOMweb, HTTP, OMERO) | **Partly** | `5696825` `44dbab0` | Plugins read slide addresses (`scheme://…`, declared in the manifest): from the command line, Open Address…, links and scripts (only servers in trusted_link_servers), their own panels (Host::open_file) and the headless commands; the slide's identity is the plugin's. No plugin for a server (OMERO, DICOMweb) ships. |
 | Writing slides; de-identified copies | Done | `d64791d` `482fa9c` | `eov convert` and Save a Copy of the Slide: pyramidal (Big)TIFF and OME-TIFF copies of a slide or region, at full resolution, a stored level or a pixel size, with JPEG or lossless tiles; de-identified copies drop the label, macro and thumbnail and keep an allow-list of metadata. Multichannel slides are copied as their RGB composite. |
 
 **§14.4 Platform, plugins and administration**
