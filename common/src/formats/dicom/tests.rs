@@ -1580,3 +1580,748 @@ fn sparse_frames_may_belong_to_several_optical_paths() {
     assert_eq!(&out[200 * 4..200 * 4 + 4], &[200, 0, 0, 255]);
     assert_eq!(wsi.property_map["dicom.optical-paths"], "2");
 }
+
+#[test]
+fn the_photometric_interpretation_says_what_jpegs_hold() {
+    let tile = (128, 128);
+    let rgb = [200u8, 40, 90];
+    // The encoder stores YCbCr, whose values an RGB image shows unconverted.
+    let expected = |photometric: &str| match photometric {
+        "RGB" => [94u8, 126, 204],
+        _ => rgb,
+    };
+    for photometric in ["RGB", "YBR_FULL_422", "YBR_FULL"] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut image = Instance::volume(1, (128, 128), tile);
+        image.syntax = JPEG;
+        image.photometric = photometric;
+        image.pixels = jpeg_frames(vec![jpeg(tile, &tile_rgb(tile, rgb))]);
+        let path = image.write(dir.path());
+        let opened = open(&path).unwrap();
+        let mut out = vec![0u8; 128 * 128 * 4];
+        opened
+            .source
+            .read_region_into(
+                Region {
+                    x: 0,
+                    y: 0,
+                    level: 0,
+                    width: 128,
+                    height: 128,
+                },
+                AlphaMode::Straight,
+                &mut out,
+            )
+            .unwrap();
+        let at = (64 * 128 + 64) * 4;
+        let got = [out[at], out[at + 1], out[at + 2], out[at + 3]];
+        assert!(close(got, expected(photometric)), "{photometric}: {got:?}");
+    }
+    // Grey images, as JPEG and uncompressed.
+    let grey: Vec<u8> = (0..128 * 128).map(|i| (i % 128) as u8 * 2).collect();
+    let mut encoded = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, 95)
+        .encode(&grey, 128, 128, image::ExtendedColorType::L8)
+        .unwrap();
+    for (syntax, pixels, tolerance) in [
+        (JPEG, jpeg_frames(vec![encoded]), 6),
+        (EXPLICIT, Pixels::Native(grey.clone()), 0),
+        (IMPLICIT, Pixels::Native(grey.clone()), 0),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut image = Instance::volume(2, (128, 128), tile);
+        image.syntax = syntax;
+        image.photometric = "MONOCHROME2";
+        image.samples = 1;
+        image.pixels = pixels;
+        let path = image.write(dir.path());
+        let opened = open(&path).unwrap();
+        let mut out = vec![0u8; 128 * 128 * 4];
+        opened
+            .source
+            .read_region_into(
+                Region {
+                    x: 0,
+                    y: 0,
+                    level: 0,
+                    width: 128,
+                    height: 128,
+                },
+                AlphaMode::Straight,
+                &mut out,
+            )
+            .unwrap();
+        for x in [0usize, 17, 100, 127] {
+            let at = (40 * 128 + x) * 4;
+            let px = &out[at..at + 4];
+            assert!(
+                px[0].abs_diff((x as u8) * 2) <= tolerance
+                    && px[0] == px[1]
+                    && px[1] == px[2]
+                    && px[3] == 255,
+                "{syntax} {x}: {px:?}"
+            );
+        }
+    }
+    // Planar samples (all red, then all green, then all blue).
+    let dir = tempfile::tempdir().unwrap();
+    let mut image = Instance::volume(3, (128, 128), tile);
+    image.extra.us(tags::PLANAR_CONFIGURATION, &[1]);
+    let pixels = [
+        vec![200u8; 128 * 128],
+        vec![40; 128 * 128],
+        vec![90; 128 * 128],
+    ]
+    .concat();
+    image.pixels = Pixels::Native(pixels);
+    let path = image.write(dir.path());
+    let opened = open(&path).unwrap();
+    let mut out = vec![0u8; 16];
+    opened
+        .source
+        .read_region_into(
+            Region {
+                x: 3,
+                y: 3,
+                level: 0,
+                width: 2,
+                height: 2,
+            },
+            AlphaMode::Straight,
+            &mut out,
+        )
+        .unwrap();
+    assert_eq!(&out[..4], &[200, 40, 90, 255]);
+}
+
+#[test]
+fn copies_of_an_instance_are_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = write_all(dir.path(), &three_plane_series(false));
+    std::fs::copy(&paths[0], dir.path().join("a-copy.dcm")).unwrap();
+    // Names that sort before and after the originals.
+    std::fs::copy(&paths[2], dir.path().join("z-copy.dcm")).unwrap();
+    let wsi = WsiFile::open(&paths[1]).unwrap();
+    assert_eq!((wsi.focal_planes(), wsi.real_level_count()), (3, 2));
+    assert_eq!(wsi.associated_images().len(), 2);
+    wsi.set_focal_plane(2).unwrap();
+    assert!(close(pixel(&wsi, 0, 40, 60), colour(0, 0, 2, 0)));
+}
+
+/// Claims, opens and reads `path`, whatever it holds (only what it does not
+/// do matters: panic, hang or ask for absurd memory).
+fn exercise(path: &Path) {
+    let _ = claim(path);
+    let Ok(opened) = open(path) else {
+        return;
+    };
+    let count = opened.properties.levels.len() as u32;
+    for level in 0..count {
+        for plane in 0..opened.source.focal_planes().min(3) {
+            let _ = opened.source.set_focal_plane(plane);
+            let mut out = vec![0u8; 48 * 48 * 4];
+            let _ = opened.source.read_region_into(
+                Region {
+                    x: 0,
+                    y: 0,
+                    level,
+                    width: 48,
+                    height: 48,
+                },
+                AlphaMode::Straight,
+                &mut out,
+            );
+        }
+    }
+    for image in &opened.associated_images {
+        if image.width * image.height <= 1 << 22 {
+            let _ = opened
+                .source
+                .read_associated_image(&image.name, AlphaMode::Straight);
+        }
+    }
+    let _ = opened.source.icc_profile();
+}
+
+/// A small representative file: sparse frames with per-frame groups, two
+/// planes, undefined lengths, uncompressed.
+fn small_instances() -> Vec<Instance> {
+    let tile = (32, 32);
+    let mut sparse = Instance::volume(1, (64, 64), tile);
+    sparse.full = false;
+    sparse.planes = 2;
+    sparse.optical_paths = vec!["1"];
+    sparse.undefined = true;
+    let mut pixels = Vec::new();
+    for (column, row, z) in [(0i64, 0i64, 0.0), (32, 0, 0.0), (0, 32, 1.5), (32, 32, 1.5)] {
+        pixels.extend_from_slice(&tile_rgb(tile, [column as u8, row as u8, 7]));
+        sparse.per_frame.push(Frame {
+            column,
+            row,
+            z: Some(z),
+            path: Some("1"),
+        });
+    }
+    sparse.frames = 4;
+    sparse.pixels = Pixels::Native(pixels);
+    let mut full = Instance::volume(2, (40, 40), tile);
+    full.planes = 2;
+    full.spacing = Some(0.001);
+    full.syntax = JPEG;
+    full.photometric = "YBR_FULL_422";
+    let frames = full_frames((40, 40), tile, 2, 1, |c, r, z, _| {
+        jpeg(tile, &tile_rgb(tile, colour(c, r, z, 0)))
+    });
+    full.frames = frames.len() as u32;
+    full.pixels = Pixels::Encapsulated {
+        frames,
+        table: Table::Basic,
+        fragment: 64,
+    };
+    vec![sparse, full, associated(3, "LABEL", (16, 16), [1, 2, 3])]
+}
+
+#[test]
+fn damaged_files_are_refused_or_read_without_panics() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = write_all(dir.path(), &small_instances());
+    let originals: Vec<Vec<u8>> = paths
+        .iter()
+        .map(|path| std::fs::read(path).unwrap())
+        .collect();
+    for (path, original) in paths.iter().zip(&originals) {
+        // Cut short at many points.
+        let step = (original.len() / 120).max(1);
+        for cut in (0..original.len()).step_by(step) {
+            std::fs::write(path, &original[..cut]).unwrap();
+            exercise(path);
+        }
+        // Bytes changed throughout (the pixel data too).
+        let step = (original.len() / 150).max(1);
+        for at in (0..original.len()).step_by(step) {
+            for value in [0x00, 0xFF, 0x80] {
+                let mut bytes = original.clone();
+                bytes[at] = value;
+                std::fs::write(path, &bytes).unwrap();
+                exercise(path);
+            }
+        }
+        // Whole runs of bytes replaced.
+        for at in (132..original.len().min(2000)).step_by(37) {
+            let mut bytes = original.clone();
+            for byte in bytes.iter_mut().skip(at).take(16) {
+                *byte = 0xFF;
+            }
+            std::fs::write(path, &bytes).unwrap();
+            exercise(path);
+        }
+        std::fs::write(path, original).unwrap();
+    }
+    // A run of random mutations.
+    let mut seed = 0x1234_5678u32;
+    let mut random = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed
+    };
+    let rounds = std::env::var("EOV_DICOM_FUZZ")
+        .ok()
+        .and_then(|rounds| rounds.parse().ok())
+        .unwrap_or(300);
+    for _ in 0..rounds {
+        let which = random() as usize % paths.len();
+        let mut bytes = originals[which].clone();
+        for _ in 0..1 + random() % 8 {
+            let at = random() as usize % bytes.len();
+            bytes[at] = random() as u8;
+        }
+        std::fs::write(&paths[which], &bytes).unwrap();
+        exercise(&paths[which]);
+        std::fs::write(&paths[which], &originals[which]).unwrap();
+    }
+    // Restored, everything is read again.
+    let wsi = WsiFile::open(&paths[1]).unwrap();
+    assert_eq!(wsi.focal_planes(), 2);
+}
+
+#[test]
+fn absurd_headers_are_refused_without_allocating() {
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (32, 32);
+    let base = || {
+        let mut image = Instance::volume(1, (64, 64), tile);
+        image.pixels = Pixels::Native(tile_rgb(tile, [1, 2, 3]));
+        image.frames = 1;
+        image
+    };
+    let opens = |image: &Instance| open(&image.write(dir.path())).is_ok();
+    // Claimed sizes are checked, so that open either refuses or ignores
+    // them: nothing of these sizes is allocated.
+    let mut frames = base();
+    frames
+        .extra
+        .text(tags::NUMBER_OF_FRAMES, b"IS", "2147483647");
+    assert!(!opens(&frames));
+    let mut matrix = base();
+    matrix.extra.ul(tags::TOTAL_PIXEL_MATRIX_COLUMNS, u32::MAX);
+    assert!(!opens(&matrix));
+    let mut huge_tile = base();
+    huge_tile.extra.us(tags::ROWS, &[65_535]);
+    huge_tile.extra.us(tags::COLUMNS, &[65_535]);
+    assert!(!opens(&huge_tile));
+    let mut zero_tile = base();
+    zero_tile.extra.us(tags::ROWS, &[0]);
+    assert!(!opens(&zero_tile));
+    let mut planes = base();
+    planes.planes = u32::MAX;
+    assert!(!opens(&planes));
+    let mut paths = base();
+    paths.extra.ul(tags::NUMBER_OF_OPTICAL_PATHS, u32::MAX);
+    assert!(!opens(&paths));
+    let mut nested = base();
+    // 200 sequences inside one another.
+    let mut inner = Data::default();
+    inner.text(tag(0x0008, 0x0104), b"LO", "deep");
+    for _ in 0..200 {
+        let mut outer = Data::default();
+        outer.items(tag(0x0040, 0xA730), vec![inner]);
+        inner = outer;
+    }
+    nested.extra.items(tag(0x0040, 0x0612), vec![inner]);
+    assert!(!opens(&nested));
+    // Associated images larger than their frames are left out.
+    let mut big_label = associated(2, "LABEL", (64, 48), [1, 1, 1]);
+    big_label.extra.ul(tags::TOTAL_PIXEL_MATRIX_COLUMNS, 16_000);
+    big_label.extra.ul(tags::TOTAL_PIXEL_MATRIX_ROWS, 16_000);
+    let image = base();
+    write_all(dir.path(), &[image, big_label]);
+    let opened = open(&dir.path().join("i001.dcm")).unwrap();
+    assert!(opened.associated_images.is_empty());
+    // A JPEG that claims a size of its own.
+    let mut jpeg_image = base();
+    jpeg_image.syntax = JPEG;
+    jpeg_image.photometric = "YBR_FULL_422";
+    let mut data = jpeg(tile, &tile_rgb(tile, [9, 9, 9]));
+    // SOF0: height and width at fixed places; make them 65535.
+    let sof = data
+        .windows(2)
+        .position(|w| w == [0xFF, 0xC0])
+        .expect("a frame header");
+    data[sof + 5..sof + 9].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF]);
+    jpeg_image.pixels = jpeg_frames(vec![data]);
+    let opened = open(&jpeg_image.write(dir.path())).unwrap();
+    let mut out = vec![0u8; 32 * 32 * 4];
+    assert!(
+        opened
+            .source
+            .read_region_into(
+                Region {
+                    x: 0,
+                    y: 0,
+                    level: 0,
+                    width: 32,
+                    height: 32
+                },
+                AlphaMode::Straight,
+                &mut out
+            )
+            .is_err()
+    );
+}
+
+/// The compressed frames of an instance, its size and its tile size.
+type Frames = (Vec<Vec<u8>>, (u32, u32), (u16, u16));
+
+/// The compressed frames of the instance at `path` and its size and tile.
+fn jpeg_frames_of(path: &Path) -> Frames {
+    let instance = series::Instance::load(path, None).unwrap().unwrap();
+    let data = instance.data();
+    let number = |tag| data.uint(tag).unwrap() as u32;
+    let size = (
+        number(tags::TOTAL_PIXEL_MATRIX_COLUMNS),
+        number(tags::TOTAL_PIXEL_MATRIX_ROWS),
+    );
+    let tile = (number(tags::COLUMNS) as u16, number(tags::ROWS) as u16);
+    let frames = number(tags::NUMBER_OF_FRAMES);
+    let pixel_data = instance.parsed.pixel_data.unwrap();
+    let index = frames::FrameIndex::build(
+        &instance.file,
+        &pixel_data,
+        u64::from(frames),
+        0,
+        instance.parsed.extended_offsets.as_deref(),
+    )
+    .unwrap();
+    let frames = (0..u64::from(frames))
+        .map(|i| index.read(&instance.file, i).unwrap().unwrap())
+        .collect();
+    (frames, size, tile)
+}
+
+/// A two-plane series made from the frames of a real sample: plane 1 is
+/// the sample out of focus (blurred), the two planes 1 µm apart.
+#[test]
+#[ignore = "needs the 3DHISTECH-1 sample in EOV_DICOM_SAMPLES"]
+fn a_real_sample_as_a_focal_stack() {
+    let Some(samples) = std::env::var_os("EOV_DICOM_SAMPLES") else {
+        eprintln!("EOV_DICOM_SAMPLES is not set");
+        return;
+    };
+    let samples = PathBuf::from(samples);
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (1024, 1024);
+    let mut instances = Vec::new();
+    for (number, name, scale) in [(1u32, "000009.dcm", 1.0f64), (2, "000010.dcm", 2.0)] {
+        let (originals, size, own_tile) = jpeg_frames_of(&samples.join(name));
+        assert_eq!(own_tile, tile);
+        let blurred: Vec<Vec<u8>> = originals
+            .iter()
+            .map(|frame| {
+                let decoded =
+                    crate::formats::jpeg::decode(frame, crate::formats::jpeg::JpegColour::YCbCr)
+                        .unwrap();
+                let image =
+                    image::RgbImage::from_raw(decoded.width, decoded.height, decoded.pixels)
+                        .unwrap();
+                let soft = image::imageops::blur(&image, 5.0 / scale as f32);
+                let mut out = Vec::new();
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
+                    .encode(
+                        soft.as_raw(),
+                        decoded.width,
+                        decoded.height,
+                        image::ExtendedColorType::Rgb8,
+                    )
+                    .unwrap();
+                out
+            })
+            .collect();
+        let mut image = Instance::volume(number, size, tile);
+        image.syntax = JPEG;
+        image.photometric = "YBR_FULL_422";
+        image.planes = 2;
+        image.spacing = Some(0.001);
+        image.shared_z = Some(0.0);
+        image.pixel_spacing = 0.0001213 * 16.0 * scale;
+        let mut frames = originals;
+        frames.extend(blurred);
+        image.frames = frames.len() as u32;
+        image.pixels = jpeg_frames(frames);
+        instances.push(image);
+    }
+    let paths = write_all(dir.path(), &instances);
+    let started = std::time::Instant::now();
+    assert_eq!(claim(&paths[0]), Claim::Own);
+    eprintln!("claim: {:?}", started.elapsed());
+    let wsi = WsiFile::open(&paths[0]).unwrap();
+    assert_eq!((wsi.focal_planes(), wsi.focal_plane()), (2, 0));
+    assert_eq!(wsi.property("dicom.focal-plane[1].z-offset-um"), Some("1"));
+    let (width, height) = (
+        wsi.properties().levels[1].width as u32,
+        wsi.properties().levels[1].height as u32,
+    );
+    for plane in 0..2u32 {
+        wsi.set_focal_plane(plane).unwrap();
+        let pixels = wsi.read_region(0, 0, 1, width, height).unwrap();
+        save(&format!("stack-plane{plane}.png"), width, height, &pixels);
+        let crop = wsi.read_region(1600, 1500, 0, 700, 700).unwrap();
+        save(&format!("stack-plane{plane}-crop.png"), 700, 700, &crop);
+    }
+    // Plane 0 is the sample as OpenSlide reads it.
+    let theirs = WsiFile::open(samples.join("000005.dcm")).unwrap();
+    assert_eq!(theirs.properties().levels[4].width, 3584);
+    wsi.set_focal_plane(0).unwrap();
+    let mine = wsi.read_region(1500, 1500, 0, 600, 600).unwrap();
+    let reference = theirs
+        .read_region(1500 * 16, 1500 * 16, 4, 600, 600)
+        .unwrap();
+    let (mean, max) = difference(&mine, &reference);
+    eprintln!("plane 0 against OpenSlide: mean {mean:.3}, max {max}");
+    assert!(mean < 2.0);
+    // Plane 1 is not plane 0.
+    wsi.set_focal_plane(1).unwrap();
+    let other = wsi.read_region(1500, 1500, 0, 600, 600).unwrap();
+    let (mean, _) = difference(&mine, &other);
+    eprintln!("planes 0 and 1: mean {mean:.3}");
+    assert!(mean > 1.0);
+}
+
+/// Times the claim and open of a sparse image of 80 000 frames.
+#[test]
+#[ignore = "timing"]
+fn timing_of_a_large_sparse_image() {
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (8, 8);
+    let mut image = Instance::volume(1, (1600, 1600), tile);
+    image.full = false;
+    image.planes = 2;
+    image.optical_paths = vec!["1"];
+    let mut pixels = Vec::new();
+    for z in [0.0f64, 1.0] {
+        for row in 0..200i64 {
+            for column in 0..200i64 {
+                pixels.extend_from_slice(&tile_rgb(tile, [column as u8, row as u8, z as u8]));
+                image.per_frame.push(Frame {
+                    column: column * 8,
+                    row: row * 8,
+                    z: Some(z),
+                    path: Some("1"),
+                });
+            }
+        }
+    }
+    image.frames = 80_000;
+    image.pixels = Pixels::Native(pixels);
+    let path = image.write(dir.path());
+    eprintln!("file: {} bytes", std::fs::metadata(&path).unwrap().len());
+    let started = std::time::Instant::now();
+    assert_eq!(claim(&path), Claim::Own);
+    eprintln!("claim: {:?}", started.elapsed());
+    let started = std::time::Instant::now();
+    let opened = open(&path).unwrap();
+    eprintln!("open: {:?}", started.elapsed());
+    let started = std::time::Instant::now();
+    let mut out = vec![0u8; 1600 * 1600 * 4];
+    opened
+        .source
+        .read_region_into(
+            Region {
+                x: 0,
+                y: 0,
+                level: 0,
+                width: 1600,
+                height: 1600,
+            },
+            AlphaMode::Straight,
+            &mut out,
+        )
+        .unwrap();
+    eprintln!("read all of plane 0: {:?}", started.elapsed());
+    assert_eq!(&out[..4], &[0, 0, 0, 255]);
+    let last = out.len() - 4;
+    assert_eq!(&out[last..], &[199, 199, 0, 255]);
+}
+
+#[test]
+fn planes_without_z_offsets_are_numbered_and_start_in_the_middle() {
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (64, 64);
+    let size = (100, 60);
+    let frames = full_frames(size, tile, 5, 1, |c, r, z, _| {
+        tile_rgb(tile, colour(c, r, z, 0))
+    });
+    let mut image = Instance::volume(1, size, tile);
+    image.planes = 5;
+    image.frames = frames.len() as u32;
+    image.pixels = Pixels::Native(frames.concat());
+    let path = image.write(dir.path());
+    assert_eq!(claim(&path), Claim::Own);
+    let wsi = WsiFile::open(&path).unwrap();
+    assert_eq!((wsi.focal_planes(), wsi.focal_plane()), (5, 2));
+    assert_eq!(wsi.property("dicom.focal-planes"), Some("5"));
+    for plane in 0..5u32 {
+        assert_eq!(
+            wsi.property(&format!("dicom.focal-plane[{plane}].z-offset-um")),
+            None
+        );
+        wsi.set_focal_plane(plane).unwrap();
+        let [r, g, b] = colour(1, 0, plane, 0);
+        assert_eq!(pixel(&wsi, 0, 80, 20), [r, g, b, 255]);
+    }
+}
+
+#[test]
+fn per_frame_z_offsets_of_full_images_win_and_order_planes() {
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (64, 64);
+    let size = (64, 64);
+    // Three planes stored deepest last; their frames say their Z offsets.
+    let z_offsets = [3.0f64, -3.0, 0.0];
+    let frames = full_frames(size, tile, 3, 1, |c, r, z, _| {
+        tile_rgb(tile, colour(c, r, z, 0))
+    });
+    let mut image = Instance::volume(1, size, tile);
+    image.planes = 3;
+    image.spacing = Some(0.001);
+    image.frames = 3;
+    image.pixels = Pixels::Native(frames.concat());
+    for z in z_offsets {
+        image.per_frame.push(Frame {
+            column: 0,
+            row: 0,
+            z: Some(z),
+            path: None,
+        });
+    }
+    let path = image.write(dir.path());
+    let wsi = WsiFile::open(&path).unwrap();
+    assert_eq!((wsi.focal_planes(), wsi.focal_plane()), (3, 1));
+    let z: Vec<String> = (0..3)
+        .map(|i| {
+            wsi.property(&format!("dicom.focal-plane[{i}].z-offset-um"))
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(z, ["-3", "0", "3"]);
+    for (plane, stored) in [(0u32, 1u32), (1, 2), (2, 0)] {
+        wsi.set_focal_plane(plane).unwrap();
+        let [r, g, b] = colour(0, 0, stored, 0);
+        assert_eq!(pixel(&wsi, 0, 10, 10), [r, g, b, 255]);
+    }
+}
+
+#[test]
+fn missing_parts_of_concatenations_have_no_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let tile = (64, 64);
+    let size = (64, 128);
+    let frames = full_frames(size, tile, 2, 1, |c, r, z, _| {
+        tile_rgb(tile, colour(c, r, z, 0))
+    });
+    // The second file of two: frames 2 and 3, the two tiles of plane 1.
+    // The first, with plane 0, is missing.
+    let mut image = Instance::volume(2, size, tile);
+    image.planes = 2;
+    image.spacing = Some(0.001);
+    image.frames = 2;
+    image.concatenation = Some(("1.2.826.0.1.3680043.10.77.9".into(), 2, 2, 2));
+    image.pixels = Pixels::Native(frames[2..].concat());
+    let path = image.write(dir.path());
+    let wsi = WsiFile::open(&path).unwrap();
+    assert_eq!((wsi.focal_planes(), wsi.focal_plane()), (2, 0));
+    for y in [10, 100] {
+        assert_eq!(pixel(&wsi, 0, 10, y), [0, 0, 0, 0], "plane 0 is missing");
+    }
+    wsi.set_focal_plane(1).unwrap();
+    for (row, y) in [(0, 10), (1, 100)] {
+        let [r, g, b] = colour(0, row, 1, 0);
+        assert_eq!(pixel(&wsi, 0, 10, y), [r, g, b, 255]);
+    }
+}
+
+#[test]
+fn sequences_are_read_in_every_encoding() {
+    use super::part10::{ParseOptions, Value};
+    use crate::ome_tiff::tiff::PositionalFile;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sequences.dcm");
+    // Elements as raw bytes: an explicit VR file whose sequence is written
+    // as UN with an undefined length (implicit VR inside), one with a
+    // defined length, and one the dictionary does not know.
+    let mut explicit = vec![0u8; 128];
+    explicit.extend_from_slice(b"DICM");
+    let mut meta = Vec::new();
+    element(
+        &mut meta,
+        tag(0x0002, 0x0010),
+        *b"UI",
+        true,
+        b"1.2.840.10008.1.2.1\0",
+    );
+    element(
+        &mut explicit,
+        tag(0x0002, 0x0000),
+        *b"UL",
+        true,
+        &(meta.len() as u32).to_le_bytes(),
+    );
+    explicit.extend_from_slice(&meta);
+    // UN, undefined length: implicit VR items until the delimiter.
+    header(&mut explicit, tag(0x0040, 0x0560), *b"UN", true, u32::MAX);
+    explicit.extend_from_slice(&[0xFE, 0xFF, 0x00, 0xE0, 0xFF, 0xFF, 0xFF, 0xFF]);
+    element(
+        &mut explicit,
+        tag(0x0040, 0x0551),
+        *b"LO",
+        false,
+        b"implicit inside ",
+    );
+    explicit.extend_from_slice(&[0xFE, 0xFF, 0x0D, 0xE0, 0, 0, 0, 0]);
+    explicit.extend_from_slice(&[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]);
+    // UN, defined length: an implicit VR sequence (the dictionary knows it
+    // is a sequence).
+    let mut body = Vec::new();
+    body.extend_from_slice(&[0xFE, 0xFF, 0x00, 0xE0]);
+    let mut item = Vec::new();
+    element(
+        &mut item,
+        tag(0x0008, 0x0104),
+        *b"LO",
+        false,
+        b"code meaning",
+    );
+    body.extend_from_slice(&(item.len() as u32).to_le_bytes());
+    body.extend_from_slice(&item);
+    element(&mut explicit, tag(0x0040, 0x0610), *b"UN", true, &body);
+    // UN with other bytes of a sequence tag: kept as bytes.
+    element(
+        &mut explicit,
+        tag(0x0040, 0x0612),
+        *b"UN",
+        true,
+        b"not items at all",
+    );
+    // An unknown private element.
+    element(&mut explicit, tag(0x0009, 0x1001), *b"LO", true, b"private");
+    std::fs::write(&path, &explicit).unwrap();
+    let file = PositionalFile::open(&path).unwrap();
+    let parsed = part10::parse(&file, &ParseOptions::default(), &mut |_| true).unwrap();
+    let data = &parsed.data;
+    let text = |sequence, inner| data.item(sequence).and_then(|i| i.string(inner));
+    assert_eq!(
+        text(tag(0x0040, 0x0560), tag(0x0040, 0x0551)).as_deref(),
+        Some("implicit inside")
+    );
+    assert_eq!(
+        text(tag(0x0040, 0x0610), tag(0x0008, 0x0104)).as_deref(),
+        Some("code meaning")
+    );
+    assert!(
+        matches!(&data.get(tag(0x0040, 0x0612)).unwrap().value, Value::Bytes(b) if b.starts_with(b"not"))
+    );
+    assert_eq!(data.string(tag(0x0009, 0x1001)).as_deref(), Some("private"));
+
+    // An implicit VR file with an undefined-length sequence of a tag no
+    // dictionary has, and nested items.
+    let mut implicit = vec![0u8; 128];
+    implicit.extend_from_slice(b"DICM");
+    let mut meta = Vec::new();
+    element(
+        &mut meta,
+        tag(0x0002, 0x0010),
+        *b"UI",
+        true,
+        b"1.2.840.10008.1.2\0\0",
+    );
+    element(
+        &mut implicit,
+        tag(0x0002, 0x0000),
+        *b"UL",
+        true,
+        &(meta.len() as u32).to_le_bytes(),
+    );
+    implicit.extend_from_slice(&meta);
+    element(&mut implicit, tag(0x0010, 0x0020), *b"LO", false, b"P-2 ");
+    header(&mut implicit, tag(0x0011, 0x1010), *b"SQ", false, u32::MAX);
+    implicit.extend_from_slice(&[0xFE, 0xFF, 0x00, 0xE0, 0xFF, 0xFF, 0xFF, 0xFF]);
+    element(&mut implicit, tag(0x0008, 0x0104), *b"LO", false, b"nested");
+    implicit.extend_from_slice(&[0xFE, 0xFF, 0x0D, 0xE0, 0, 0, 0, 0]);
+    implicit.extend_from_slice(&[0xFE, 0xFF, 0xDD, 0xE0, 0, 0, 0, 0]);
+    std::fs::write(&path, &implicit).unwrap();
+    let file = PositionalFile::open(&path).unwrap();
+    let parsed = part10::parse(&file, &ParseOptions::default(), &mut |_| true).unwrap();
+    assert_eq!(
+        parsed.data.string(tag(0x0010, 0x0020)).as_deref(),
+        Some("P-2")
+    );
+    let items = parsed.data.items(tag(0x0011, 0x1010));
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        items[0].string(tag(0x0008, 0x0104)).as_deref(),
+        Some("nested")
+    );
+    assert_eq!(parsed.pixel_data, None);
+}

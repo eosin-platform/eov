@@ -26,20 +26,22 @@ impl Part {
         let (width, height) = self.tile;
         match self.codec {
             Codec::Jpeg(colour) => {
+                // Before decoding: a JPEG may claim any size. The standard
+                // requires frames of the tile size; writers that crop the
+                // frames at the edges of the image are read too.
+                let (jpeg_width, jpeg_height) = jpeg::dimensions(&data).map_err(invalid)?;
+                if jpeg_width == 0 || jpeg_height == 0 || jpeg_width > width || jpeg_height > height
+                {
+                    return Err(invalid(format!(
+                        "the JPEG is {jpeg_width} × {jpeg_height} pixels, the frames \
+                         {width} × {height}"
+                    )));
+                }
                 let decoded = jpeg::decode(&data, colour).map_err(invalid)?;
                 if u16::from(decoded.components) != self.samples {
                     return Err(invalid(format!(
                         "the JPEG has {} components, the image {}",
                         decoded.components, self.samples
-                    )));
-                }
-                // The standard requires frames of the tile size; writers
-                // that crop the frames at the edges of the image are read
-                // too.
-                if decoded.width > width || decoded.height > height {
-                    return Err(invalid(format!(
-                        "the JPEG is {} × {} pixels, the frames {width} × {height}",
-                        decoded.width, decoded.height
                     )));
                 }
                 Ok(decoded_tile(

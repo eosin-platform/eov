@@ -1481,6 +1481,12 @@ fn associated_image(
         .ok_or_else(|| Error::InvalidFormat("no pixel data".into()))?;
     let across = width.div_ceil(u64::from(format.tile.0));
     let down = height.div_ceil(u64::from(format.tile.1));
+    if across.saturating_mul(down) > format.frames {
+        return Err(Error::InvalidFormat(format!(
+            "an image of {width} × {height} pixels in {} frames of {} × {}",
+            format.frames, format.tile.0, format.tile.1
+        )));
+    }
     Ok(AssociatedData {
         name,
         width,
