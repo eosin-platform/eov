@@ -52,10 +52,22 @@ pub(crate) struct TileKey {
     pub y: u32,
 }
 
+/// How a file lists its codeblocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TableKind {
+    /// iSyntax 1: without offsets; the seek table has them.
+    Seek,
+    /// iSyntax 1: with offsets and sizes.
+    Full,
+    /// iSyntax 2: clusters.
+    Clusters,
+}
+
 /// The pyramid and its codeblocks.
 #[derive(Debug)]
 pub(crate) struct Layout {
     pub scales: u32,
+    pub table: TableKind,
     pub block_width: u32,
     pub block_height: u32,
     /// Pixels of padding on each side of the full-resolution image.
@@ -292,9 +304,23 @@ pub(crate) fn read(header: &Header, file: &PositionalFile, name: &str) -> Result
     let grid_width = wsi.padded_width.div_ceil(top_span_x) << (scales - 1);
     let grid_height = wsi.padded_height.div_ceil(top_span_y) << (scales - 1);
 
-    let listed = match (&wsi.block_table, &wsi.cluster_table) {
-        (Some(table), _) => block_table(table, name)?,
-        (None, Some(table)) => cluster_table(table, &wsi.cluster_templates, name)?,
+    let (listed, table) = match (&wsi.block_table, &wsi.cluster_table) {
+        (Some(table), _) => {
+            let listed = block_table(table, name)?;
+            let seek = listed.iter().any(|block| block.extent.is_none());
+            (
+                listed,
+                if seek {
+                    TableKind::Seek
+                } else {
+                    TableKind::Full
+                },
+            )
+        }
+        (None, Some(table)) => (
+            cluster_table(table, &wsi.cluster_templates, name)?,
+            TableKind::Clusters,
+        ),
         (None, None) => {
             return Err(invalid(format!(
                 "{name}: the iSyntax header has no codeblock table"
@@ -408,6 +434,7 @@ pub(crate) fn read(header: &Header, file: &PositionalFile, name: &str) -> Result
 
     Ok(Layout {
         scales,
+        table,
         block_width: wsi.block_width,
         block_height: wsi.block_height,
         padding,

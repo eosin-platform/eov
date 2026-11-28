@@ -9,6 +9,15 @@
 //! libisyntax each ports; the structure, the checks on untrusted data, the
 //! caches and the threading are eov's own.
 //!
+//! # What is read
+//!
+//! iSyntax 1 slides with a seek table and codeblock compression method 16,
+//! which eov's reader has decoded completely on a real slide. The code for
+//! the other variants libisyntax reads (iSyntax 2, method 19) and for
+//! codeblock tables that hold the offsets themselves is there too, but no
+//! real file was at hand to check it against, and [`open`] refuses them
+//! ([`check_verified`]).
+//!
 //! # The format
 //!
 //! [`header`] reads the XML header, [`layout`] finds each tile's
@@ -43,7 +52,7 @@ use self::cache::{COEFFICIENTS, Coefficients, Key, Kind};
 use self::header::Header;
 use self::hulsken::Compressor;
 use self::idwt::{Bands, Block, Scratch};
-use self::layout::{EMPTY_CODEBLOCK_BYTES, Extent, Layout, TileKey};
+use self::layout::{EMPTY_CODEBLOCK_BYTES, Extent, Layout, TableKind, TileKey};
 use super::Claim;
 use super::jpeg::{self, JpegColour};
 use super::raster::{
@@ -98,9 +107,17 @@ fn is_isyntax(head: &[u8]) -> bool {
     text.trim_start().starts_with('<') && text.contains("DPUfsImport")
 }
 
-/// Opens `path`.
+/// Opens `path`. The variants of the format eov has never read from a real
+/// file are refused ([`check_verified`]).
 pub(crate) fn open(path: &Path) -> Result<Opened> {
-    let (reader, header) = load(path)?;
+    open_slide(path, true)
+}
+
+/// Opens `path`; `verified_only` refuses the variants that [`check_verified`]
+/// and [`TableKind`] say eov has not read from a real file (the tests decode
+/// them).
+fn open_slide(path: &Path, verified_only: bool) -> Result<Opened> {
+    let (reader, header) = load(path, verified_only)?;
     let mut associated = Vec::new();
     for (kind, image) in &reader.images {
         match jpeg::dimensions(&image.jpeg) {
@@ -155,8 +172,26 @@ pub(crate) fn open(path: &Path) -> Result<Opened> {
     raster::open(path, slide)
 }
 
+/// Refuses what eov has code for but has read from no real file: iSyntax 2
+/// slides and codeblock compression method 19. The code follows libisyntax,
+/// but a mistake would show a wrong picture instead of an error.
+fn check_verified(header: &Header, name: &str) -> Result<()> {
+    if header.data_model >= 100 || header.wsi.cluster_table.is_some() {
+        return Err(Error::Unsupported(format!(
+            "{name}: iSyntax 2 slides (data model {}); eov reads iSyntax 1",
+            header.data_model
+        )));
+    }
+    if header.wsi.compressor == Compressor::V2 {
+        return Err(Error::Unsupported(format!(
+            "{name}: iSyntax codeblock compression method 19 (eov reads method 16)"
+        )));
+    }
+    Ok(())
+}
+
 /// Reads the header and codeblock tables of `path`.
-fn load(path: &Path) -> Result<(Reader, Header)> {
+fn load(path: &Path, verified_only: bool) -> Result<(Reader, Header)> {
     let name = path
         .file_name()
         .unwrap_or_default()
@@ -164,7 +199,15 @@ fn load(path: &Path) -> Result<(Reader, Header)> {
         .into_owned();
     let file = PositionalFile::open(path)?;
     let mut header = header::read(&file, &name)?;
+    if verified_only {
+        check_verified(&header, &name)?;
+    }
     let layout = layout::read(&header, &file, &name)?;
+    if verified_only && layout.table != TableKind::Seek {
+        return Err(Error::Unsupported(format!(
+            "{name}: iSyntax codeblock tables without a seek table"
+        )));
+    }
     if layout.tile_count() == 0 {
         return Err(Error::InvalidFormat(format!(
             "{name}: the iSyntax file lists no codeblocks"

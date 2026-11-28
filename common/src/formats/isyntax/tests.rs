@@ -261,12 +261,55 @@ fn write(dir: &std::path::Path, name: &str, file: &[u8]) -> PathBuf {
     path
 }
 
-fn pixel(wsi: &WsiFile, level: u32, x: i64, y: i64, mode: AlphaMode) -> [u8; 4] {
-    let ds = wsi.properties().levels[level as usize].downsample as i64;
-    let pixels = wsi
-        .read_region_with(x * ds, y * ds, level, 1, 1, mode)
-        .unwrap();
-    pixels.try_into().unwrap()
+/// A slide of any variant, opened past the refusal of unverified ones and
+/// read through its source.
+struct AnySlide {
+    opened: Opened,
+}
+
+impl AnySlide {
+    fn open(path: &Path) -> Result<Self> {
+        Ok(Self {
+            opened: open_slide(path, false)?,
+        })
+    }
+
+    fn levels(&self) -> &[crate::wsi::WsiLevel] {
+        &self.opened.properties.levels
+    }
+
+    /// Reads `width × height` pixels at level-0 coordinates (`x`, `y`).
+    fn read(
+        &self,
+        (x, y): (i64, i64),
+        level: u32,
+        width: u32,
+        height: u32,
+        mode: AlphaMode,
+    ) -> Result<Vec<u8>> {
+        let mut out = vec![0; width as usize * height as usize * 4];
+        self.opened.source.read_region_into(
+            crate::wsi::source::Region {
+                x,
+                y,
+                level,
+                width,
+                height,
+            },
+            mode,
+            &mut out,
+        )?;
+        Ok(out)
+    }
+
+    /// The pixel (`x`, `y`) of a level.
+    fn pixel(&self, level: u32, x: i64, y: i64, mode: AlphaMode) -> [u8; 4] {
+        let downsample = self.levels()[level as usize].downsample as i64;
+        self.read((x * downsample, y * downsample), level, 1, 1, mode)
+            .unwrap()
+            .try_into()
+            .unwrap()
+    }
 }
 
 #[test]
@@ -277,8 +320,19 @@ fn synthetic_files_decode_through_every_table() {
             let name = format!("flat-{table:?}-{compressor:?}.isyntax");
             let path = write(dir.path(), &name, &flat(table, compressor).build());
             assert_eq!(claim(&path), Claim::Own, "{name}");
-            let wsi = WsiFile::open(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
-            let properties = wsi.properties();
+            // Only what a real slide has shown to work opens; the rest is
+            // refused, saying what it is.
+            if (table, compressor) == (Table::Seek, Compressor::V1) {
+                let wsi = WsiFile::open(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
+                assert_eq!(wsi.properties().width, 100);
+                let read = wsi.read_region(20, 10, 0, 1, 1).unwrap();
+                assert_eq!(read, [200, 200, 200, 255]);
+            } else {
+                let error = open(&path).err().unwrap();
+                assert!(matches!(error, Error::Unsupported(_)), "{name}: {error}");
+            }
+            let slide = AnySlide::open(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let properties = &slide.opened.properties;
             assert_eq!((properties.width, properties.height), (100, 46), "{name}");
             let levels: Vec<_> = properties
                 .levels
@@ -292,42 +346,66 @@ fn synthetic_files_decode_through_every_table() {
                 properties.scan_date.as_deref(),
                 Some("20210609111602.000000")
             );
-            assert_eq!(wsi.property_map()["philips.DICOM_MANUFACTURER"], "PHILIPS");
+            let map = &slide.opened.property_map;
+            assert_eq!(map["philips.DICOM_MANUFACTURER"], "PHILIPS");
             assert_eq!(
-                wsi.property_map()["philips.DICOM_DERIVATION_DESCRIPTION"],
+                map["philips.DICOM_DERIVATION_DESCRIPTION"],
                 "PHILIPS UFS V1 | Quality=2 | DWT=1"
             );
             // Inside each top tile, away from the margins.
             let mode = AlphaMode::Straight;
-            assert_eq!(pixel(&wsi, 1, 14, 8, mode), [200, 200, 200, 255], "{name}");
-            assert_eq!(pixel(&wsi, 1, 45, 8, mode), [100, 100, 100, 255], "{name}");
-            assert_eq!(pixel(&wsi, 0, 20, 10, mode), [200, 200, 200, 255], "{name}");
-            assert_eq!(pixel(&wsi, 0, 89, 10, mode), [100, 100, 100, 255], "{name}");
+            assert_eq!(slide.pixel(1, 14, 8, mode), [200, 200, 200, 255], "{name}");
+            assert_eq!(slide.pixel(1, 45, 8, mode), [100, 100, 100, 255], "{name}");
+            assert_eq!(slide.pixel(0, 20, 10, mode), [200, 200, 200, 255], "{name}");
+            assert_eq!(slide.pixel(0, 89, 10, mode), [100, 100, 100, 255], "{name}");
             // The missing scale-0 tile (3, 1) covers level-0 pixels from
             // column 96 - 9 and row 32 - 9 of the tile grid.
-            assert_eq!(pixel(&wsi, 0, 90, 30, mode), [0, 0, 0, 0], "{name}");
-            assert_eq!(pixel(&wsi, 0, 60, 30, mode)[3], 255, "{name}");
+            assert_eq!(slide.pixel(0, 90, 30, mode), [0, 0, 0, 0], "{name}");
+            assert_eq!(slide.pixel(0, 60, 30, mode)[3], 255, "{name}");
             // Beyond the image: no data (Straight), white (Composited).
-            let outside = wsi
-                .read_region_with(98, 44, 0, 8, 8, AlphaMode::Straight)
-                .unwrap();
+            let outside = slide.read((98, 44), 0, 8, 8, AlphaMode::Straight).unwrap();
             assert_eq!(&outside[4 * (3 * 8 + 3)..][..4], [0, 0, 0, 0], "{name}");
-            let composited = wsi.read_region(98, 44, 0, 8, 8).unwrap();
+            let composited = slide
+                .read((98, 44), 0, 8, 8, AlphaMode::Composited)
+                .unwrap();
             assert_eq!(&composited[4 * (3 * 8 + 3)..][..4], [255, 255, 255, 255]);
             // Associated image.
-            let images = wsi.associated_images();
+            let images = &slide.opened.associated_images;
             assert_eq!(images.len(), 1, "{name}");
             assert_eq!(
                 (images[0].name.as_str(), images[0].width, images[0].height),
                 ("label", 40, 24)
             );
-            let label = wsi.read_associated_image("label").unwrap();
+            let label = slide
+                .opened
+                .source
+                .read_associated_image("label", AlphaMode::Straight)
+                .unwrap();
             assert_eq!((label.width, label.height), (40, 24));
             assert!(label.pixels[0].abs_diff(240) <= 4 && label.pixels[1].abs_diff(200) <= 4);
-            // Missing tiles mean the data does not cover the slide.
-            assert!(properties.bounds.is_some() || (100 < 128));
+            // Scale-0 tiles reach to every side of the slide.
+            assert_eq!(properties.bounds, None, "{name}");
         }
     }
+}
+
+#[test]
+fn bounds_follow_the_tiles_of_the_finest_scale() {
+    let dir = tempfile::tempdir().unwrap();
+    // Only the two left columns of tiles (64 grid pixels, 55 of the image).
+    let mut file = flat(Table::Seek, Compressor::V1);
+    file.blocks.retain(|block| block.scale > 0 || block.x < 2);
+    let path = write(dir.path(), "left.isyntax", &file.build());
+    let wsi = WsiFile::open(&path).unwrap();
+    let bounds = wsi.properties().bounds.unwrap();
+    assert_eq!(
+        (bounds.x, bounds.y, bounds.width, bounds.height),
+        (0, 0, 55, 46)
+    );
+    // Nothing to the right of the tiles.
+    let mode = AlphaMode::Straight;
+    let right = wsi.read_region_with(80, 10, 0, 1, 1, mode).unwrap();
+    assert_eq!(right, [0, 0, 0, 0]);
 }
 
 #[test]
@@ -399,13 +477,15 @@ fn damaged_files_fail_to_open_or_read_without_panicking() {
             _ => unreachable!(),
         }
         std::fs::write(&path, &damaged).unwrap();
-        if let Ok(wsi) = WsiFile::open(&path) {
+        let _ = open(&path);
+        if let Ok(slide) = AnySlide::open(&path) {
             opened += 1;
-            let width = wsi.properties().width.min(128);
-            let height = wsi.properties().height.min(128);
-            let _ = wsi.read_region(0, 0, 0, width as u32, height as u32);
-            if wsi.level_count() > 1 {
-                let _ = wsi.read_region(0, 0, 1, 64, 64);
+            let width = slide.opened.properties.width.min(128) as u32;
+            let height = slide.opened.properties.height.min(128) as u32;
+            let mode = AlphaMode::Composited;
+            let _ = slide.read((0, 0), 0, width, height, mode);
+            if slide.levels().len() > 1 {
+                let _ = slide.read((0, 0), 1, 64, 64, mode);
             }
         }
     }
@@ -444,10 +524,13 @@ fn files_that_are_not_isyntax_are_not_claimed() {
     let mut file = flat(Table::Seek, Compressor::V1);
     file.compressor = Compressor::V2;
     // The header says 19 now, the codeblocks are still of compressor 1:
-    // they open, and reads fail or show something, without panicking.
+    // refused, and (past the refusal) reads fail or show something, without
+    // panicking.
     let path = write(dir.path(), "v.isyntax", &file.build());
-    let wsi = WsiFile::open(&path).unwrap();
-    let _ = wsi.read_region(0, 0, 1, 32, 23);
+    let error = open(&path).err().unwrap().to_string();
+    assert!(error.contains("method 19"), "{error}");
+    let slide = AnySlide::open(&path).unwrap();
+    let _ = slide.read((0, 0), 1, 32, 23, AlphaMode::Composited);
     let mut text = flat(Table::Seek, Compressor::V1).build();
     let at = text.windows(4).position(|w| w == b">16<").unwrap() + 1;
     text[at..at + 2].copy_from_slice(b"77");
@@ -472,7 +555,7 @@ fn threads_decoding_at_once_agree_with_one_thread() {
     let path = write(
         dir.path(),
         "threads.isyntax",
-        &flat(Table::Seek, Compressor::V2).build(),
+        &flat(Table::Seek, Compressor::V1).build(),
     );
     let reference = WsiFile::open(&path)
         .unwrap()
@@ -539,7 +622,7 @@ fn decodes_the_reference_tile() {
     else {
         return;
     };
-    let (reader, _) = load(&path).unwrap();
+    let (reader, _) = load(&path, true).unwrap();
     let key = TileKey {
         scale: 3,
         x: 5,
@@ -799,7 +882,7 @@ fn threads_agree() {
 fn decodes_every_tile() {
     use rayon::prelude::*;
     let Some(path) = sample() else { return };
-    let (reader, _) = load(&path).unwrap();
+    let (reader, _) = load(&path, true).unwrap();
     let mut all_errors = Vec::new();
     for scale in (0..reader.layout.scales).rev() {
         let mut keys: Vec<TileKey> = reader
@@ -837,7 +920,7 @@ fn decodes_every_tile() {
 #[ignore = "needs EOV_ISYNTAX_SAMPLES"]
 fn times_tiles() {
     let Some(path) = sample() else { return };
-    let (reader, _) = load(&path).unwrap();
+    let (reader, _) = load(&path, true).unwrap();
     // A tissue spot, level-0 (18560, 20480) in tile-grid coordinates
     // (+ 765): tile (75, 83) of scale 0.
     let (tx, ty) = (75u32, 83u32);
@@ -923,7 +1006,7 @@ fn times_tiles() {
 fn tile_borders_have_no_seams() {
     let Some(path) = sample() else { return };
     let wsi = WsiFile::open(&path).unwrap();
-    let (reader, _) = load(&path).unwrap();
+    let (reader, _) = load(&path, true).unwrap();
     for (level, x, y) in [
         (0u32, 17000i64, 19000i64),
         (1, 8500, 9500),
