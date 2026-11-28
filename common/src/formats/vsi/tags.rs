@@ -69,15 +69,10 @@ pub(super) mod kind {
 
 /// Bytes the parser reads from.
 pub(super) trait Source {
-    fn len(&self) -> u64;
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()>;
 }
 
 impl Source for PositionalFile {
-    fn len(&self) -> u64 {
-        PositionalFile::len(self)
-    }
-
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
         self.read_exact_at(buf, offset)
     }
@@ -85,10 +80,6 @@ impl Source for PositionalFile {
 
 #[cfg(test)]
 impl Source for Vec<u8> {
-    fn len(&self) -> u64 {
-        self.as_slice().len() as u64
-    }
-
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
         let start = usize::try_from(offset).ok();
         match start.and_then(|start| self.get(start..start.checked_add(buf.len())?)) {

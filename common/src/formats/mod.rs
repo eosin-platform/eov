@@ -26,10 +26,6 @@
 //! bounded, and a file that cannot be read fails to open with an error
 //! that says what eov could not read, never with a panic.
 
-// The readers are being written; until they all use the framework, parts
-// of it are unused.
-#![allow(dead_code)]
-
 pub(crate) mod czi;
 pub(crate) mod dicom;
 pub(crate) mod isyntax;

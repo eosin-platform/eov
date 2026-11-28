@@ -26,10 +26,10 @@ use super::tags::{self, Field};
 
 /// Stack kinds (tag 2074).
 pub(super) mod stack_kind {
-    pub const IMAGE: i64 = 0;
     pub const OVERVIEW: i64 = 1;
     pub const SAMPLE_MASK: i64 = 2;
     pub const FOCUS_MAP: i64 = 4;
+    #[cfg(test)]
     pub const Z_STACK: i64 = 64;
     pub const LABEL: i64 = 256;
     pub const FOCUS_POINTS: i64 = 1024;

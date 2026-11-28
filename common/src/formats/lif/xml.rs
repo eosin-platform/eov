@@ -57,13 +57,10 @@ pub(super) struct Description {
 /// An image element.
 #[derive(Debug, Clone, Default)]
 pub(super) struct ImageElement {
-    /// The element's name.
-    pub name: String,
     /// The names of the elements from the top of the tree to this one,
     /// without the top element (the project), joined by `/`.
     pub path: String,
     pub memory_id: Option<String>,
-    pub memory_size: Option<u64>,
     pub channels: Vec<Channel>,
     pub dimensions: Vec<Dimension>,
     pub tile_scan: Option<TileScan>,
@@ -280,12 +277,7 @@ fn first_time_stamp(image: Node<'_, '_>) -> Option<u64> {
     (high <= u64::from(u32::MAX) && low <= u64::from(u32::MAX)).then_some((high << 32) | low)
 }
 
-fn parse_image(
-    element: Node<'_, '_>,
-    image: Node<'_, '_>,
-    name: &str,
-    path: String,
-) -> ImageElement {
+fn parse_image(element: Node<'_, '_>, image: Node<'_, '_>, path: String) -> ImageElement {
     let description = child(image, "ImageDescription");
     let channels = description
         .and_then(|d| child(d, "Channels"))
@@ -309,10 +301,8 @@ fn parse_image(
         |wanted: &str| children(image, "Attachment").find(|a| a.attribute("Name") == Some(wanted));
     let memory = child(element, "Memory");
     ImageElement {
-        name: name.to_string(),
         path,
         memory_id: memory.and_then(|m| text_attr(m, "MemoryBlockID")),
-        memory_size: memory.and_then(|m| number(m, "Size")),
         channels,
         dimensions,
         tile_scan: attachment("TileScanInfo").map(parse_tile_scan),
@@ -452,7 +442,7 @@ pub(super) fn parse(text: &str) -> Result<Description, String> {
             };
             description
                 .images
-                .push(parse_image(element, image, name, shown_path));
+                .push(parse_image(element, image, shown_path));
         }
         if depth < MAX_ELEMENT_DEPTH
             && let Some(kids) = child(element, "Children")

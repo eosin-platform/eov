@@ -6,9 +6,6 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
-#[allow(unused_imports)]
-pub(crate) use crate::ome_tiff::codec::with_tables;
-
 /// What the three components of a colour JPEG hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum JpegColour {

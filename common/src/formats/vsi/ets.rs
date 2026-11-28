@@ -408,12 +408,6 @@ impl Ets {
         })
     }
 
-    /// Planes of the image (the product of the sizes after width and
-    /// height).
-    pub(super) fn planes(&self) -> u64 {
-        self.extra.iter().map(|&size| u64::from(size)).product()
-    }
-
     /// The plane at `coordinates` (one per dimension after width and
     /// height), if they are in range.
     pub(super) fn plane(&self, coordinates: &[u32]) -> Option<u32> {
@@ -452,6 +446,7 @@ impl Ets {
     }
 
     /// Tiles across and down `level`.
+    #[cfg(test)]
     pub(super) fn grid(&self, level: usize) -> (u64, u64) {
         let (w, h) = self.levels[level];
         (
