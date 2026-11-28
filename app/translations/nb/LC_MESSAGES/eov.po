@@ -27,7 +27,7 @@ msgstr "ingen grafikkadapter med Vulkan, DirectX 12 eller Metal ble funnet"
 msgid "only software graphics adapters were found ({})"
 msgstr "bare programvarebaserte grafikkadaptere ble funnet ({})"
 
-#: app/src/backend.rs:224 app/src/win_console.rs:292
+#: app/src/backend.rs:233 app/src/win_console.rs:292
 msgid "eov could not start"
 msgstr "eov kunne ikke starte"
 
@@ -176,47 +176,47 @@ msgstr "Kunne ikke endre kanalene: {}"
 msgid "Channels · {}"
 msgstr "Kanaler · {}"
 
-#: app/src/color.rs:296
+#: app/src/color.rs:303
 msgid "the slide has no colour profile"
 msgstr "preparatet har ingen fargeprofil"
 
 #. Translators: {} is the error reading the slide gave.
-#: app/src/color.rs:298
+#: app/src/color.rs:305
 msgid "the colour profile cannot be read: {}"
 msgstr "fargeprofilen kan ikke leses: {}"
 
 #. Translators: {} is the error of the profile, as the
 #. program that reads profiles words it.
-#: app/src/color.rs:302
+#: app/src/color.rs:309
 msgid "the colour profile cannot be read ({})"
 msgstr "fargeprofilen kan ikke leses ({})"
 
 #. Translators: {} says which kind of profile it is instead.
-#: app/src/color.rs:306
+#: app/src/color.rs:313
 msgid "the colour profile is not an RGB profile ({})"
 msgstr "fargeprofilen er ikke en RGB-profil ({})"
 
 #. Translators: {} is the error of the conversion, as the
 #. program that converts colours words it.
-#: app/src/color.rs:312
+#: app/src/color.rs:319
 msgid "the colour profile cannot be converted to sRGB ({})"
 msgstr "fargeprofilen kan ikke konverteres til sRGB ({})"
 
-#: app/src/color.rs:316
+#: app/src/color.rs:323
 msgid "reading the colour profile failed unexpectedly"
 msgstr "lesing av fargeprofilen mislyktes uventet"
 
 #. Translators: {} is the system's error.
-#: app/src/color.rs:318
+#: app/src/color.rs:325
 msgid "cannot start a worker thread: {}"
 msgstr "kan ikke starte en arbeidstråd: {}"
 
-#: app/src/color.rs:578
+#: app/src/color.rs:585
 msgid "Reading the slide's colour profile…"
 msgstr "Leser fargeprofilen til preparatet…"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:581
+#: app/src/color.rs:588
 msgid ""
 "Colour-managed: the slide's profile \"{}\" is converted to sRGB. Click to "
 "show the colours as scanned"
@@ -225,16 +225,16 @@ msgstr ""
 "fargene slik de ble skannet"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:586
+#: app/src/color.rs:593
 msgid "Colours as scanned. Click to convert the slide's profile \"{}\" to sRGB"
 msgstr ""
 "Farger som skannet. Klikk for å konvertere preparatets profil «{}» til sRGB"
 
-#: app/src/color.rs:589
+#: app/src/color.rs:596
 msgid "Not colour-managed: {}"
 msgstr "Ikke fargestyrt: {}"
 
-#: app/src/color.rs:634 app/src/export_dialog.rs:229
+#: app/src/color.rs:641 app/src/export_dialog.rs:240
 msgid "Stain normalisation is unavailable for this slide: {}"
 msgstr "Fargenormalisering er ikke tilgjengelig for dette preparatet: {}"
 
@@ -508,18 +508,18 @@ msgid "unknown packaging"
 msgstr "ukjent pakketype"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/export_dialog.rs:208
+#: app/src/export_dialog.rs:219
 msgid "Colour-managed: \"{}\" converted to sRGB"
 msgstr "Fargestyrt: «{}» konvertert til sRGB"
 
-#: app/src/export_dialog.rs:212
+#: app/src/export_dialog.rs:223
 msgid "Colours as scanned; the slide's colour profile is embedded"
 msgstr "Farger som skannet; preparatets fargeprofil er innebygd"
 
 #. Translators: a note of the Export Image dialog. {letters} lists the
 #. letters (or characters) of labels people wrote on overlays (annotations,
 #. plugins) that the font of exported images does not have, such as "ș ț".
-#: app/src/export_dialog.rs:527
+#: app/src/export_dialog.rs:538
 msgid ""
 "This letter of the labels cannot be drawn into the image and is left blank: "
 "{letters}"
@@ -533,20 +533,20 @@ msgstr[1] ""
 "Disse bokstavene i etikettene kan ikke tegnes inn i bildet og vises som "
 "tomrom: {letters}"
 
-#: app/src/export_dialog.rs:775
+#: app/src/export_dialog.rs:786
 msgid "No scale bar: the slide has no pixel size."
 msgstr "Ingen målestokk: preparatet har ingen pikselstørrelse."
 
 #. Translators: a step of the colour processing the export cannot
 #. apply.
-#: app/src/export_dialog.rs:805
+#: app/src/export_dialog.rs:816
 msgid "Not applied: {}"
 msgstr "Ikke brukt: {}"
 
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. A coarser level of the slide filled their areas.
-#: app/src/export_dialog.rs:821
+#: app/src/export_dialog.rs:832
 msgid ""
 "{n} tile of {total} could not be read; its area was filled from a lower-"
 "resolution level."
@@ -563,85 +563,85 @@ msgstr[1] ""
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. Their areas show the background.
-#: app/src/export_dialog.rs:831
+#: app/src/export_dialog.rs:842
 msgid "{n} tile of {total} could not be read and is left as background."
 msgid_plural ""
 "{n} tiles of {total} could not be read and are left as background."
 msgstr[0] "{n} flis av {total} kunne ikke leses og vises som bakgrunn."
 msgstr[1] "{n} fliser av {total} kunne ikke leses og vises som bakgrunn."
 
-#: app/src/export_dialog.rs:1167
+#: app/src/export_dialog.rs:1181
 msgid "Open a slide to export an image"
 msgstr "Åpne et preparat for å eksportere et bilde"
 
-#: app/src/export_dialog.rs:1357
+#: app/src/export_dialog.rs:1383
 msgid "Preview failed: {}"
 msgstr "Forhåndsvisningen mislyktes: {}"
 
-#: app/src/export_dialog.rs:1382
+#: app/src/export_dialog.rs:1408
 msgid "The slide is no longer shown in this pane"
 msgstr "Preparatet vises ikke lenger i denne ruten"
 
 #. Translators: a file type in the Export Image dialog.
-#: app/src/export_dialog.rs:1389
+#: app/src/export_dialog.rs:1415
 msgid "PNG image"
 msgstr "PNG-bilde"
 
-#: app/src/export_dialog.rs:1390
+#: app/src/export_dialog.rs:1416
 msgid "JPEG image"
 msgstr "JPEG-bilde"
 
-#: app/src/export_dialog.rs:1391
+#: app/src/export_dialog.rs:1417
 msgid "TIFF image"
 msgstr "TIFF-bilde"
 
-#: app/src/export_dialog.rs:1418
+#: app/src/export_dialog.rs:1444
 msgid "Exporting {}"
 msgstr "Eksporterer {}"
 
-#: app/src/export_dialog.rs:1470
+#: app/src/export_dialog.rs:1496
 msgid "{width} × {height} px, saved to {path}"
 msgstr "{width} × {height} px, lagret i {path}"
 
-#: app/src/export_dialog.rs:1477
+#: app/src/export_dialog.rs:1503
 msgid "Exported {}"
 msgstr "{} er eksportert"
 
-#: app/src/export_dialog.rs:1485 app/src/save_copy.rs:621
+#: app/src/export_dialog.rs:1511 app/src/save_copy.rs:621
 msgid "{} is incomplete"
 msgstr "{} er ufullstendig"
 
-#: app/src/export_dialog.rs:1491
+#: app/src/export_dialog.rs:1517
 msgid "Export cancelled"
 msgstr "Eksporten ble avbrutt"
 
-#: app/src/export_dialog.rs:1494
+#: app/src/export_dialog.rs:1520
 msgid "Could not export {}"
 msgstr "Kunne ikke eksportere {}"
 
-#: app/src/export_dialog.rs:1522
+#: app/src/export_dialog.rs:1548
 msgid "No slide to copy in this pane"
 msgstr "Ikke noe preparat å kopiere i denne ruten"
 
-#: app/src/export_dialog.rs:1531
+#: app/src/export_dialog.rs:1557
 msgid "Copying the view…"
 msgstr "Kopierer visningen…"
 
-#: app/src/export_dialog.rs:1564 app/src/export_dialog.rs:1576
+#: app/src/export_dialog.rs:1590 app/src/export_dialog.rs:1602
 msgid "Could not copy the view"
 msgstr "Kunne ikke kopiere visningen"
 
-#: app/src/export_dialog.rs:1586
+#: app/src/export_dialog.rs:1612
 msgid "Viewport image copied to the clipboard"
 msgstr "Bildet av visningsområdet er kopiert til utklippstavlen"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1593
+#: app/src/export_dialog.rs:1619
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "Eksporter bilde (Ctrl+E) lagrer visningen i en fil i stedet."
 
-#: app/src/export_dialog.rs:1596
+#: app/src/export_dialog.rs:1622
 msgid "Could not copy the image to the clipboard"
 msgstr "Kunne ikke kopiere bildet til utklippstavlen"
 
@@ -2061,7 +2061,7 @@ msgid "Save the stain target"
 msgstr "Lagre fargemålet"
 
 #: app/src/host_ui/stain_targets.rs:141 app/src/host_ui/stain_targets.rs:166
-#: app/src/stain_target.rs:122
+#: app/src/stain_target.rs:124
 msgid "Stain target"
 msgstr "Fargemål"
 
@@ -2085,22 +2085,22 @@ msgstr "Denne filen kan ikke brukes som fargemål"
 msgid "Could not load the stain target"
 msgstr "Kunne ikke laste inn fargemålet"
 
-#: app/src/host_ui/stain_targets.rs:191
+#: app/src/host_ui/stain_targets.rs:192
 msgid "Normalising to \"{}\""
 msgstr "Normaliserer til «{}»"
 
-#: app/src/host_ui/stain_targets.rs:192
+#: app/src/host_ui/stain_targets.rs:193
 msgid "Normalising to the reference H&E (Macenko)"
 msgstr "Normaliserer til referanse-H&E (Macenko)"
 
-#: app/src/host_ui/stain_targets.rs:197
+#: app/src/host_ui/stain_targets.rs:198
 msgid "Could not change the stain target"
 msgstr "Kunne ikke endre fargemålet"
 
 #. Translators: "exports follow" means that exported images with
 #. stain normalisation on are mapped onto this appearance too; it
 #. does not mean that a list of exports comes next.
-#: app/src/host_ui/stain_targets.rs:218
+#: app/src/host_ui/stain_targets.rs:221
 msgid ""
 "Every pane with stain normalisation on maps its slide onto this appearance; "
 "exports follow."
@@ -2500,7 +2500,7 @@ msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr ""
 "GPU-gjengivelse er ikke tilgjengelig; preparater tegnes med CPU-gjengivelse"
 
-#: app/src/main.rs:460
+#: app/src/main.rs:461
 msgid "Unknown language"
 msgstr "Ukjent språk"
 
@@ -3947,11 +3947,11 @@ msgid_plural "Aligned {n} slides from landmarks"
 msgstr[0] "Rettet inn {n} preparat etter landemerker"
 msgstr[1] "Rettet inn {n} preparater etter landemerker"
 
-#: app/src/stain_target.rs:158
+#: app/src/stain_target.rs:160
 msgid "not a stain target: {}"
 msgstr "ikke et fargemål: {}"
 
-#: app/src/stain_target.rs:160
+#: app/src/stain_target.rs:162
 msgid "the stain target was saved by a newer eov (format {})"
 msgstr "fargemålet ble lagret av en nyere eov-versjon (format {})"
 

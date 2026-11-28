@@ -27,7 +27,7 @@ msgstr "Vulkan, DirectX 12 또는 Metal 그래픽 어댑터를 찾을 수 없습
 msgid "only software graphics adapters were found ({})"
 msgstr "소프트웨어 그래픽 어댑터만 찾았습니다({})"
 
-#: app/src/backend.rs:224 app/src/win_console.rs:292
+#: app/src/backend.rs:233 app/src/win_console.rs:292
 msgid "eov could not start"
 msgstr "eov를 시작할 수 없습니다"
 
@@ -170,47 +170,47 @@ msgstr "채널을 변경할 수 없습니다: {}"
 msgid "Channels · {}"
 msgstr "채널 · {}"
 
-#: app/src/color.rs:296
+#: app/src/color.rs:303
 msgid "the slide has no colour profile"
 msgstr "슬라이드에 색 프로필이 없습니다"
 
 #. Translators: {} is the error reading the slide gave.
-#: app/src/color.rs:298
+#: app/src/color.rs:305
 msgid "the colour profile cannot be read: {}"
 msgstr "색 프로필을 읽을 수 없습니다: {}"
 
 #. Translators: {} is the error of the profile, as the
 #. program that reads profiles words it.
-#: app/src/color.rs:302
+#: app/src/color.rs:309
 msgid "the colour profile cannot be read ({})"
 msgstr "색 프로필을 읽을 수 없습니다({})"
 
 #. Translators: {} says which kind of profile it is instead.
-#: app/src/color.rs:306
+#: app/src/color.rs:313
 msgid "the colour profile is not an RGB profile ({})"
 msgstr "색 프로필이 RGB 프로필이 아닙니다({})"
 
 #. Translators: {} is the error of the conversion, as the
 #. program that converts colours words it.
-#: app/src/color.rs:312
+#: app/src/color.rs:319
 msgid "the colour profile cannot be converted to sRGB ({})"
 msgstr "색 프로필을 sRGB로 변환할 수 없습니다({})"
 
-#: app/src/color.rs:316
+#: app/src/color.rs:323
 msgid "reading the colour profile failed unexpectedly"
 msgstr "색 프로필을 읽는 중 예기치 않은 오류가 발생했습니다"
 
 #. Translators: {} is the system's error.
-#: app/src/color.rs:318
+#: app/src/color.rs:325
 msgid "cannot start a worker thread: {}"
 msgstr "작업 스레드를 시작할 수 없습니다: {}"
 
-#: app/src/color.rs:578
+#: app/src/color.rs:585
 msgid "Reading the slide's colour profile…"
 msgstr "슬라이드의 색 프로필을 읽는 중…"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:581
+#: app/src/color.rs:588
 msgid ""
 "Colour-managed: the slide's profile \"{}\" is converted to sRGB. Click to "
 "show the colours as scanned"
@@ -219,17 +219,17 @@ msgstr ""
 "보려면 클릭하세요"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:586
+#: app/src/color.rs:593
 msgid "Colours as scanned. Click to convert the slide's profile \"{}\" to sRGB"
 msgstr ""
 "스캔된 색 그대로입니다. 슬라이드의 프로필 \"{}\"에서 sRGB로 변환하려면 클릭하"
 "세요"
 
-#: app/src/color.rs:589
+#: app/src/color.rs:596
 msgid "Not colour-managed: {}"
 msgstr "색 관리 안 됨: {}"
 
-#: app/src/color.rs:634 app/src/export_dialog.rs:229
+#: app/src/color.rs:641 app/src/export_dialog.rs:240
 msgid "Stain normalisation is unavailable for this slide: {}"
 msgstr "이 슬라이드에서는 염색 정규화를 사용할 수 없습니다: {}"
 
@@ -482,18 +482,18 @@ msgid "unknown packaging"
 msgstr "알 수 없는 패키징"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/export_dialog.rs:208
+#: app/src/export_dialog.rs:219
 msgid "Colour-managed: \"{}\" converted to sRGB"
 msgstr "색 관리됨: \"{}\"에서 sRGB로 변환"
 
-#: app/src/export_dialog.rs:212
+#: app/src/export_dialog.rs:223
 msgid "Colours as scanned; the slide's colour profile is embedded"
 msgstr "스캔된 색 그대로, 슬라이드의 색 프로필 포함"
 
 #. Translators: a note of the Export Image dialog. {letters} lists the
 #. letters (or characters) of labels people wrote on overlays (annotations,
 #. plugins) that the font of exported images does not have, such as "ș ț".
-#: app/src/export_dialog.rs:527
+#: app/src/export_dialog.rs:538
 msgid ""
 "This letter of the labels cannot be drawn into the image and is left blank: "
 "{letters}"
@@ -503,20 +503,20 @@ msgid_plural ""
 msgstr[0] ""
 "라벨에 쓰인 다음 문자는 이미지에 그릴 수 없어 빈칸으로 남습니다: {letters}"
 
-#: app/src/export_dialog.rs:775
+#: app/src/export_dialog.rs:786
 msgid "No scale bar: the slide has no pixel size."
 msgstr "스케일 바 없음: 슬라이드에 픽셀 크기가 없습니다."
 
 #. Translators: a step of the colour processing the export cannot
 #. apply.
-#: app/src/export_dialog.rs:805
+#: app/src/export_dialog.rs:816
 msgid "Not applied: {}"
 msgstr "적용되지 않음: {}"
 
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. A coarser level of the slide filled their areas.
-#: app/src/export_dialog.rs:821
+#: app/src/export_dialog.rs:832
 msgid ""
 "{n} tile of {total} could not be read; its area was filled from a lower-"
 "resolution level."
@@ -530,84 +530,84 @@ msgstr[0] ""
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. Their areas show the background.
-#: app/src/export_dialog.rs:831
+#: app/src/export_dialog.rs:842
 msgid "{n} tile of {total} could not be read and is left as background."
 msgid_plural ""
 "{n} tiles of {total} could not be read and are left as background."
 msgstr[0] "타일 {total}개 중 {n}개를 읽을 수 없어 배경으로 남겨 두었습니다."
 
-#: app/src/export_dialog.rs:1167
+#: app/src/export_dialog.rs:1181
 msgid "Open a slide to export an image"
 msgstr "이미지를 내보내려면 슬라이드를 여세요"
 
-#: app/src/export_dialog.rs:1357
+#: app/src/export_dialog.rs:1383
 msgid "Preview failed: {}"
 msgstr "미리 보기 실패: {}"
 
-#: app/src/export_dialog.rs:1382
+#: app/src/export_dialog.rs:1408
 msgid "The slide is no longer shown in this pane"
 msgstr "이 창에 더 이상 해당 슬라이드가 표시되지 않습니다"
 
 #. Translators: a file type in the Export Image dialog.
-#: app/src/export_dialog.rs:1389
+#: app/src/export_dialog.rs:1415
 msgid "PNG image"
 msgstr "PNG 이미지"
 
-#: app/src/export_dialog.rs:1390
+#: app/src/export_dialog.rs:1416
 msgid "JPEG image"
 msgstr "JPEG 이미지"
 
-#: app/src/export_dialog.rs:1391
+#: app/src/export_dialog.rs:1417
 msgid "TIFF image"
 msgstr "TIFF 이미지"
 
-#: app/src/export_dialog.rs:1418
+#: app/src/export_dialog.rs:1444
 msgid "Exporting {}"
 msgstr "{} 내보내는 중"
 
-#: app/src/export_dialog.rs:1470
+#: app/src/export_dialog.rs:1496
 msgid "{width} × {height} px, saved to {path}"
 msgstr "{width} × {height} px, {path}에 저장됨"
 
-#: app/src/export_dialog.rs:1477
+#: app/src/export_dialog.rs:1503
 msgid "Exported {}"
 msgstr "{}을(를) 내보냈습니다"
 
-#: app/src/export_dialog.rs:1485 app/src/save_copy.rs:621
+#: app/src/export_dialog.rs:1511 app/src/save_copy.rs:621
 msgid "{} is incomplete"
 msgstr "{}이(가) 완전하지 않습니다"
 
-#: app/src/export_dialog.rs:1491
+#: app/src/export_dialog.rs:1517
 msgid "Export cancelled"
 msgstr "내보내기를 취소했습니다"
 
-#: app/src/export_dialog.rs:1494
+#: app/src/export_dialog.rs:1520
 msgid "Could not export {}"
 msgstr "{}을(를) 내보낼 수 없습니다"
 
-#: app/src/export_dialog.rs:1522
+#: app/src/export_dialog.rs:1548
 msgid "No slide to copy in this pane"
 msgstr "이 창에 복사할 슬라이드가 없습니다"
 
-#: app/src/export_dialog.rs:1531
+#: app/src/export_dialog.rs:1557
 msgid "Copying the view…"
 msgstr "화면 복사 중…"
 
-#: app/src/export_dialog.rs:1564 app/src/export_dialog.rs:1576
+#: app/src/export_dialog.rs:1590 app/src/export_dialog.rs:1602
 msgid "Could not copy the view"
 msgstr "화면을 복사할 수 없습니다"
 
-#: app/src/export_dialog.rs:1586
+#: app/src/export_dialog.rs:1612
 msgid "Viewport image copied to the clipboard"
 msgstr "뷰포트 이미지를 클립보드에 복사했습니다"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1593
+#: app/src/export_dialog.rs:1619
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "대신 이미지 내보내기(Ctrl+E)로 화면을 파일로 저장하세요."
 
-#: app/src/export_dialog.rs:1596
+#: app/src/export_dialog.rs:1622
 msgid "Could not copy the image to the clipboard"
 msgstr "이미지를 클립보드에 복사할 수 없습니다"
 
@@ -2009,7 +2009,7 @@ msgid "Save the stain target"
 msgstr "염색 목표 저장"
 
 #: app/src/host_ui/stain_targets.rs:141 app/src/host_ui/stain_targets.rs:166
-#: app/src/stain_target.rs:122
+#: app/src/stain_target.rs:124
 msgid "Stain target"
 msgstr "염색 목표"
 
@@ -2033,22 +2033,22 @@ msgstr "이 파일은 염색 목표로 사용할 수 없습니다"
 msgid "Could not load the stain target"
 msgstr "염색 목표를 불러올 수 없습니다"
 
-#: app/src/host_ui/stain_targets.rs:191
+#: app/src/host_ui/stain_targets.rs:192
 msgid "Normalising to \"{}\""
 msgstr "\"{}\" 기준으로 정규화 중"
 
-#: app/src/host_ui/stain_targets.rs:192
+#: app/src/host_ui/stain_targets.rs:193
 msgid "Normalising to the reference H&E (Macenko)"
 msgstr "참조 H&E(Macenko) 기준으로 정규화 중"
 
-#: app/src/host_ui/stain_targets.rs:197
+#: app/src/host_ui/stain_targets.rs:198
 msgid "Could not change the stain target"
 msgstr "염색 목표를 변경할 수 없습니다"
 
 #. Translators: "exports follow" means that exported images with
 #. stain normalisation on are mapped onto this appearance too; it
 #. does not mean that a list of exports comes next.
-#: app/src/host_ui/stain_targets.rs:218
+#: app/src/host_ui/stain_targets.rs:221
 msgid ""
 "Every pane with stain normalisation on maps its slide onto this appearance; "
 "exports follow."
@@ -2445,7 +2445,7 @@ msgstr "{file}: {reason}"
 msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr "GPU 렌더러를 사용할 수 없어 CPU 렌더러로 슬라이드를 그립니다"
 
-#: app/src/main.rs:460
+#: app/src/main.rs:461
 msgid "Unknown language"
 msgstr "알 수 없는 언어"
 
@@ -3843,11 +3843,11 @@ msgid "Aligned {n} slide from landmarks"
 msgid_plural "Aligned {n} slides from landmarks"
 msgstr[0] "랜드마크로 슬라이드 {n}개를 정렬했습니다"
 
-#: app/src/stain_target.rs:158
+#: app/src/stain_target.rs:160
 msgid "not a stain target: {}"
 msgstr "염색 목표가 아닙니다: {}"
 
-#: app/src/stain_target.rs:160
+#: app/src/stain_target.rs:162
 msgid "the stain target was saved by a newer eov (format {})"
 msgstr "더 새로운 eov에서 저장한 염색 목표입니다(형식 {})"
 

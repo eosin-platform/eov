@@ -27,7 +27,7 @@ msgstr "未找到 Vulkan、DirectX 12 或 Metal 图形适配器"
 msgid "only software graphics adapters were found ({})"
 msgstr "仅找到软件图形适配器（{}）"
 
-#: app/src/backend.rs:224 app/src/win_console.rs:292
+#: app/src/backend.rs:233 app/src/win_console.rs:292
 msgid "eov could not start"
 msgstr "eov 无法启动"
 
@@ -168,47 +168,47 @@ msgstr "无法更改通道：{}"
 msgid "Channels · {}"
 msgstr "通道 · {}"
 
-#: app/src/color.rs:296
+#: app/src/color.rs:303
 msgid "the slide has no colour profile"
 msgstr "切片没有颜色配置文件"
 
 #. Translators: {} is the error reading the slide gave.
-#: app/src/color.rs:298
+#: app/src/color.rs:305
 msgid "the colour profile cannot be read: {}"
 msgstr "无法读取颜色配置文件：{}"
 
 #. Translators: {} is the error of the profile, as the
 #. program that reads profiles words it.
-#: app/src/color.rs:302
+#: app/src/color.rs:309
 msgid "the colour profile cannot be read ({})"
 msgstr "无法读取颜色配置文件（{}）"
 
 #. Translators: {} says which kind of profile it is instead.
-#: app/src/color.rs:306
+#: app/src/color.rs:313
 msgid "the colour profile is not an RGB profile ({})"
 msgstr "颜色配置文件不是 RGB 配置文件（{}）"
 
 #. Translators: {} is the error of the conversion, as the
 #. program that converts colours words it.
-#: app/src/color.rs:312
+#: app/src/color.rs:319
 msgid "the colour profile cannot be converted to sRGB ({})"
 msgstr "颜色配置文件无法转换为 sRGB（{}）"
 
-#: app/src/color.rs:316
+#: app/src/color.rs:323
 msgid "reading the colour profile failed unexpectedly"
 msgstr "读取颜色配置文件时发生意外错误"
 
 #. Translators: {} is the system's error.
-#: app/src/color.rs:318
+#: app/src/color.rs:325
 msgid "cannot start a worker thread: {}"
 msgstr "无法启动工作线程：{}"
 
-#: app/src/color.rs:578
+#: app/src/color.rs:585
 msgid "Reading the slide's colour profile…"
 msgstr "正在读取切片的颜色配置文件…"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:581
+#: app/src/color.rs:588
 msgid ""
 "Colour-managed: the slide's profile \"{}\" is converted to sRGB. Click to "
 "show the colours as scanned"
@@ -216,15 +216,15 @@ msgstr ""
 "已启用色彩管理：切片的配置文件“{}”已转换为 sRGB。点击可显示原始扫描颜色"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:586
+#: app/src/color.rs:593
 msgid "Colours as scanned. Click to convert the slide's profile \"{}\" to sRGB"
 msgstr "原始扫描颜色。点击可将切片的配置文件“{}”转换为 sRGB"
 
-#: app/src/color.rs:589
+#: app/src/color.rs:596
 msgid "Not colour-managed: {}"
 msgstr "未进行色彩管理：{}"
 
-#: app/src/color.rs:634 app/src/export_dialog.rs:229
+#: app/src/color.rs:641 app/src/export_dialog.rs:240
 msgid "Stain normalisation is unavailable for this slide: {}"
 msgstr "此切片无法进行染色归一化：{}"
 
@@ -473,18 +473,18 @@ msgid "unknown packaging"
 msgstr "未知打包方式"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/export_dialog.rs:208
+#: app/src/export_dialog.rs:219
 msgid "Colour-managed: \"{}\" converted to sRGB"
 msgstr "已启用色彩管理：“{}”已转换为 sRGB"
 
-#: app/src/export_dialog.rs:212
+#: app/src/export_dialog.rs:223
 msgid "Colours as scanned; the slide's colour profile is embedded"
 msgstr "原始扫描颜色；已嵌入切片的颜色配置文件"
 
 #. Translators: a note of the Export Image dialog. {letters} lists the
 #. letters (or characters) of labels people wrote on overlays (annotations,
 #. plugins) that the font of exported images does not have, such as "ș ț".
-#: app/src/export_dialog.rs:527
+#: app/src/export_dialog.rs:538
 msgid ""
 "This letter of the labels cannot be drawn into the image and is left blank: "
 "{letters}"
@@ -493,20 +493,20 @@ msgid_plural ""
 "blank: {letters}"
 msgstr[0] "标签中的以下字符无法绘制到图像中，将留空：{letters}"
 
-#: app/src/export_dialog.rs:775
+#: app/src/export_dialog.rs:786
 msgid "No scale bar: the slide has no pixel size."
 msgstr "无比例尺：切片没有像素尺寸。"
 
 #. Translators: a step of the colour processing the export cannot
 #. apply.
-#: app/src/export_dialog.rs:805
+#: app/src/export_dialog.rs:816
 msgid "Not applied: {}"
 msgstr "未应用：{}"
 
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. A coarser level of the slide filled their areas.
-#: app/src/export_dialog.rs:821
+#: app/src/export_dialog.rs:832
 msgid ""
 "{n} tile of {total} could not be read; its area was filled from a lower-"
 "resolution level."
@@ -519,84 +519,84 @@ msgstr[0] ""
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. Their areas show the background.
-#: app/src/export_dialog.rs:831
+#: app/src/export_dialog.rs:842
 msgid "{n} tile of {total} could not be read and is left as background."
 msgid_plural ""
 "{n} tiles of {total} could not be read and are left as background."
 msgstr[0] "{total} 个图块中有 {n} 个无法读取，已保留为背景。"
 
-#: app/src/export_dialog.rs:1167
+#: app/src/export_dialog.rs:1181
 msgid "Open a slide to export an image"
 msgstr "请打开切片以导出图像"
 
-#: app/src/export_dialog.rs:1357
+#: app/src/export_dialog.rs:1383
 msgid "Preview failed: {}"
 msgstr "预览失败：{}"
 
-#: app/src/export_dialog.rs:1382
+#: app/src/export_dialog.rs:1408
 msgid "The slide is no longer shown in this pane"
 msgstr "此窗格中已不再显示该切片"
 
 #. Translators: a file type in the Export Image dialog.
-#: app/src/export_dialog.rs:1389
+#: app/src/export_dialog.rs:1415
 msgid "PNG image"
 msgstr "PNG 图像"
 
-#: app/src/export_dialog.rs:1390
+#: app/src/export_dialog.rs:1416
 msgid "JPEG image"
 msgstr "JPEG 图像"
 
-#: app/src/export_dialog.rs:1391
+#: app/src/export_dialog.rs:1417
 msgid "TIFF image"
 msgstr "TIFF 图像"
 
-#: app/src/export_dialog.rs:1418
+#: app/src/export_dialog.rs:1444
 msgid "Exporting {}"
 msgstr "正在导出 {}"
 
-#: app/src/export_dialog.rs:1470
+#: app/src/export_dialog.rs:1496
 msgid "{width} × {height} px, saved to {path}"
 msgstr "{width} × {height} px，已保存到 {path}"
 
-#: app/src/export_dialog.rs:1477
+#: app/src/export_dialog.rs:1503
 msgid "Exported {}"
 msgstr "已导出 {}"
 
-#: app/src/export_dialog.rs:1485 app/src/save_copy.rs:621
+#: app/src/export_dialog.rs:1511 app/src/save_copy.rs:621
 msgid "{} is incomplete"
 msgstr "{} 不完整"
 
-#: app/src/export_dialog.rs:1491
+#: app/src/export_dialog.rs:1517
 msgid "Export cancelled"
 msgstr "导出已取消"
 
-#: app/src/export_dialog.rs:1494
+#: app/src/export_dialog.rs:1520
 msgid "Could not export {}"
 msgstr "无法导出 {}"
 
-#: app/src/export_dialog.rs:1522
+#: app/src/export_dialog.rs:1548
 msgid "No slide to copy in this pane"
 msgstr "此窗格中没有可复制的切片"
 
-#: app/src/export_dialog.rs:1531
+#: app/src/export_dialog.rs:1557
 msgid "Copying the view…"
 msgstr "正在复制视图…"
 
-#: app/src/export_dialog.rs:1564 app/src/export_dialog.rs:1576
+#: app/src/export_dialog.rs:1590 app/src/export_dialog.rs:1602
 msgid "Could not copy the view"
 msgstr "无法复制视图"
 
-#: app/src/export_dialog.rs:1586
+#: app/src/export_dialog.rs:1612
 msgid "Viewport image copied to the clipboard"
 msgstr "视口图像已复制到剪贴板"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1593
+#: app/src/export_dialog.rs:1619
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "可改用“导出图像”（Ctrl+E）将视图保存为文件。"
 
-#: app/src/export_dialog.rs:1596
+#: app/src/export_dialog.rs:1622
 msgid "Could not copy the image to the clipboard"
 msgstr "无法将图像复制到剪贴板"
 
@@ -1975,7 +1975,7 @@ msgid "Save the stain target"
 msgstr "保存染色目标"
 
 #: app/src/host_ui/stain_targets.rs:141 app/src/host_ui/stain_targets.rs:166
-#: app/src/stain_target.rs:122
+#: app/src/stain_target.rs:124
 msgid "Stain target"
 msgstr "染色目标"
 
@@ -1999,22 +1999,22 @@ msgstr "此文件不能用作染色目标"
 msgid "Could not load the stain target"
 msgstr "无法加载染色目标"
 
-#: app/src/host_ui/stain_targets.rs:191
+#: app/src/host_ui/stain_targets.rs:192
 msgid "Normalising to \"{}\""
 msgstr "染色归一化目标：“{}”"
 
-#: app/src/host_ui/stain_targets.rs:192
+#: app/src/host_ui/stain_targets.rs:193
 msgid "Normalising to the reference H&E (Macenko)"
 msgstr "染色归一化目标：参考 H&E（Macenko）"
 
-#: app/src/host_ui/stain_targets.rs:197
+#: app/src/host_ui/stain_targets.rs:198
 msgid "Could not change the stain target"
 msgstr "无法更改染色目标"
 
 #. Translators: "exports follow" means that exported images with
 #. stain normalisation on are mapped onto this appearance too; it
 #. does not mean that a list of exports comes next.
-#: app/src/host_ui/stain_targets.rs:218
+#: app/src/host_ui/stain_targets.rs:221
 msgid ""
 "Every pane with stain normalisation on maps its slide onto this appearance; "
 "exports follow."
@@ -2405,7 +2405,7 @@ msgstr "{file}：{reason}"
 msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr "GPU 渲染器不可用；切片由 CPU 渲染器绘制"
 
-#: app/src/main.rs:460
+#: app/src/main.rs:461
 msgid "Unknown language"
 msgstr "未知语言"
 
@@ -3767,11 +3767,11 @@ msgid "Aligned {n} slide from landmarks"
 msgid_plural "Aligned {n} slides from landmarks"
 msgstr[0] "已按标志点对齐 {n} 张切片"
 
-#: app/src/stain_target.rs:158
+#: app/src/stain_target.rs:160
 msgid "not a stain target: {}"
 msgstr "不是染色目标：{}"
 
-#: app/src/stain_target.rs:160
+#: app/src/stain_target.rs:162
 msgid "the stain target was saved by a newer eov (format {})"
 msgstr "该染色目标由较新版本的 eov 保存（格式 {}）"
 

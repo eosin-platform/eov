@@ -29,7 +29,7 @@ msgstr ""
 msgid "only software graphics adapters were found ({})"
 msgstr "найдены только программные графические адаптеры ({})"
 
-#: app/src/backend.rs:224 app/src/win_console.rs:292
+#: app/src/backend.rs:233 app/src/win_console.rs:292
 msgid "eov could not start"
 msgstr "Не удалось запустить eov"
 
@@ -179,47 +179,47 @@ msgstr "Не удалось изменить каналы: {}"
 msgid "Channels · {}"
 msgstr "Каналы · {}"
 
-#: app/src/color.rs:296
+#: app/src/color.rs:303
 msgid "the slide has no colour profile"
 msgstr "у препарата нет цветового профиля"
 
 #. Translators: {} is the error reading the slide gave.
-#: app/src/color.rs:298
+#: app/src/color.rs:305
 msgid "the colour profile cannot be read: {}"
 msgstr "не удаётся прочитать цветовой профиль: {}"
 
 #. Translators: {} is the error of the profile, as the
 #. program that reads profiles words it.
-#: app/src/color.rs:302
+#: app/src/color.rs:309
 msgid "the colour profile cannot be read ({})"
 msgstr "не удаётся прочитать цветовой профиль ({})"
 
 #. Translators: {} says which kind of profile it is instead.
-#: app/src/color.rs:306
+#: app/src/color.rs:313
 msgid "the colour profile is not an RGB profile ({})"
 msgstr "цветовой профиль не является профилем RGB ({})"
 
 #. Translators: {} is the error of the conversion, as the
 #. program that converts colours words it.
-#: app/src/color.rs:312
+#: app/src/color.rs:319
 msgid "the colour profile cannot be converted to sRGB ({})"
 msgstr "цветовой профиль невозможно преобразовать в sRGB ({})"
 
-#: app/src/color.rs:316
+#: app/src/color.rs:323
 msgid "reading the colour profile failed unexpectedly"
 msgstr "при чтении цветового профиля произошла непредвиденная ошибка"
 
 #. Translators: {} is the system's error.
-#: app/src/color.rs:318
+#: app/src/color.rs:325
 msgid "cannot start a worker thread: {}"
 msgstr "не удаётся запустить рабочий поток: {}"
 
-#: app/src/color.rs:578
+#: app/src/color.rs:585
 msgid "Reading the slide's colour profile…"
 msgstr "Чтение цветового профиля препарата…"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:581
+#: app/src/color.rs:588
 msgid ""
 "Colour-managed: the slide's profile \"{}\" is converted to sRGB. Click to "
 "show the colours as scanned"
@@ -228,16 +228,16 @@ msgstr ""
 "чтобы показать цвета сканера"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:586
+#: app/src/color.rs:593
 msgid "Colours as scanned. Click to convert the slide's profile \"{}\" to sRGB"
 msgstr ""
 "Цвета сканера. Нажмите, чтобы преобразовать профиль препарата «{}» в sRGB"
 
-#: app/src/color.rs:589
+#: app/src/color.rs:596
 msgid "Not colour-managed: {}"
 msgstr "Без управления цветом: {}"
 
-#: app/src/color.rs:634 app/src/export_dialog.rs:229
+#: app/src/color.rs:641 app/src/export_dialog.rs:240
 msgid "Stain normalisation is unavailable for this slide: {}"
 msgstr "Нормализация окраски недоступна для этого препарата: {}"
 
@@ -533,18 +533,18 @@ msgid "unknown packaging"
 msgstr "неизвестный формат поставки"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/export_dialog.rs:208
+#: app/src/export_dialog.rs:219
 msgid "Colour-managed: \"{}\" converted to sRGB"
 msgstr "Управление цветом: профиль «{}» преобразован в sRGB"
 
-#: app/src/export_dialog.rs:212
+#: app/src/export_dialog.rs:223
 msgid "Colours as scanned; the slide's colour profile is embedded"
 msgstr "Цвета сканера; цветовой профиль препарата встроен в файл"
 
 #. Translators: a note of the Export Image dialog. {letters} lists the
 #. letters (or characters) of labels people wrote on overlays (annotations,
 #. plugins) that the font of exported images does not have, such as "ș ț".
-#: app/src/export_dialog.rs:527
+#: app/src/export_dialog.rs:538
 msgid ""
 "This letter of the labels cannot be drawn into the image and is left blank: "
 "{letters}"
@@ -561,20 +561,20 @@ msgstr[2] ""
 "Символы подписей, которые невозможно отрисовать на изображении (вместо них "
 "остаётся пустое место): {letters}"
 
-#: app/src/export_dialog.rs:775
+#: app/src/export_dialog.rs:786
 msgid "No scale bar: the slide has no pixel size."
 msgstr "Без масштабной линейки: у препарата не указан размер пикселя."
 
 #. Translators: a step of the colour processing the export cannot
 #. apply.
-#: app/src/export_dialog.rs:805
+#: app/src/export_dialog.rs:816
 msgid "Not applied: {}"
 msgstr "Не применено: {}"
 
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. A coarser level of the slide filled their areas.
-#: app/src/export_dialog.rs:821
+#: app/src/export_dialog.rs:832
 msgid ""
 "{n} tile of {total} could not be read; its area was filled from a lower-"
 "resolution level."
@@ -594,7 +594,7 @@ msgstr[2] ""
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. Their areas show the background.
-#: app/src/export_dialog.rs:831
+#: app/src/export_dialog.rs:842
 msgid "{n} tile of {total} could not be read and is left as background."
 msgid_plural ""
 "{n} tiles of {total} could not be read and are left as background."
@@ -608,80 +608,80 @@ msgstr[2] ""
 "Не удалось прочитать {n} тайлов из {total}; вместо недостающих данных "
 "оставлен фон."
 
-#: app/src/export_dialog.rs:1167
+#: app/src/export_dialog.rs:1181
 msgid "Open a slide to export an image"
 msgstr "Откройте препарат, чтобы экспортировать изображение"
 
-#: app/src/export_dialog.rs:1357
+#: app/src/export_dialog.rs:1383
 msgid "Preview failed: {}"
 msgstr "Ошибка предпросмотра: {}"
 
-#: app/src/export_dialog.rs:1382
+#: app/src/export_dialog.rs:1408
 msgid "The slide is no longer shown in this pane"
 msgstr "Препарат больше не отображается в этом окне просмотра"
 
 #. Translators: a file type in the Export Image dialog.
-#: app/src/export_dialog.rs:1389
+#: app/src/export_dialog.rs:1415
 msgid "PNG image"
 msgstr "Изображение PNG"
 
-#: app/src/export_dialog.rs:1390
+#: app/src/export_dialog.rs:1416
 msgid "JPEG image"
 msgstr "Изображение JPEG"
 
-#: app/src/export_dialog.rs:1391
+#: app/src/export_dialog.rs:1417
 msgid "TIFF image"
 msgstr "Изображение TIFF"
 
-#: app/src/export_dialog.rs:1418
+#: app/src/export_dialog.rs:1444
 msgid "Exporting {}"
 msgstr "Экспорт: {}"
 
-#: app/src/export_dialog.rs:1470
+#: app/src/export_dialog.rs:1496
 msgid "{width} × {height} px, saved to {path}"
 msgstr "{width} × {height} px, сохранено в {path}"
 
-#: app/src/export_dialog.rs:1477
+#: app/src/export_dialog.rs:1503
 msgid "Exported {}"
 msgstr "Экспортировано: {}"
 
-#: app/src/export_dialog.rs:1485 app/src/save_copy.rs:621
+#: app/src/export_dialog.rs:1511 app/src/save_copy.rs:621
 msgid "{} is incomplete"
 msgstr "Файл {} записан не полностью"
 
-#: app/src/export_dialog.rs:1491
+#: app/src/export_dialog.rs:1517
 msgid "Export cancelled"
 msgstr "Экспорт отменён"
 
-#: app/src/export_dialog.rs:1494
+#: app/src/export_dialog.rs:1520
 msgid "Could not export {}"
 msgstr "Не удалось экспортировать {}"
 
-#: app/src/export_dialog.rs:1522
+#: app/src/export_dialog.rs:1548
 msgid "No slide to copy in this pane"
 msgstr "В этом окне просмотра нет препарата для копирования"
 
-#: app/src/export_dialog.rs:1531
+#: app/src/export_dialog.rs:1557
 msgid "Copying the view…"
 msgstr "Копирование вида…"
 
-#: app/src/export_dialog.rs:1564 app/src/export_dialog.rs:1576
+#: app/src/export_dialog.rs:1590 app/src/export_dialog.rs:1602
 msgid "Could not copy the view"
 msgstr "Не удалось скопировать вид"
 
-#: app/src/export_dialog.rs:1586
+#: app/src/export_dialog.rs:1612
 msgid "Viewport image copied to the clipboard"
 msgstr "Изображение области просмотра скопировано в буфер обмена"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1593
+#: app/src/export_dialog.rs:1619
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr ""
 "Вместо этого команда «Экспортировать изображение» (Ctrl+E) сохраняет вид в "
 "файл."
 
-#: app/src/export_dialog.rs:1596
+#: app/src/export_dialog.rs:1622
 msgid "Could not copy the image to the clipboard"
 msgstr "Не удалось скопировать изображение в буфер обмена"
 
@@ -2125,7 +2125,7 @@ msgid "Save the stain target"
 msgstr "Сохранить целевую окраску"
 
 #: app/src/host_ui/stain_targets.rs:141 app/src/host_ui/stain_targets.rs:166
-#: app/src/stain_target.rs:122
+#: app/src/stain_target.rs:124
 msgid "Stain target"
 msgstr "Целевая окраска"
 
@@ -2149,22 +2149,22 @@ msgstr "Этот файл нельзя использовать как целе�
 msgid "Could not load the stain target"
 msgstr "Не удалось загрузить целевую окраску"
 
-#: app/src/host_ui/stain_targets.rs:191
+#: app/src/host_ui/stain_targets.rs:192
 msgid "Normalising to \"{}\""
 msgstr "Нормализация по «{}»"
 
-#: app/src/host_ui/stain_targets.rs:192
+#: app/src/host_ui/stain_targets.rs:193
 msgid "Normalising to the reference H&E (Macenko)"
 msgstr "Нормализация по эталонной окраске H&E (Macenko)"
 
-#: app/src/host_ui/stain_targets.rs:197
+#: app/src/host_ui/stain_targets.rs:198
 msgid "Could not change the stain target"
 msgstr "Не удалось изменить целевую окраску"
 
 #. Translators: "exports follow" means that exported images with
 #. stain normalisation on are mapped onto this appearance too; it
 #. does not mean that a list of exports comes next.
-#: app/src/host_ui/stain_targets.rs:218
+#: app/src/host_ui/stain_targets.rs:221
 msgid ""
 "Every pane with stain normalisation on maps its slide onto this appearance; "
 "exports follow."
@@ -2566,7 +2566,7 @@ msgstr "{file}: {reason}"
 msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr "Отрисовка на GPU недоступна; препараты отрисовываются на CPU"
 
-#: app/src/main.rs:460
+#: app/src/main.rs:461
 msgid "Unknown language"
 msgstr "Неизвестный язык"
 
@@ -4054,11 +4054,11 @@ msgstr[0] "Совмещён {n} препарат по опорным точка�
 msgstr[1] "Совмещены {n} препарата по опорным точкам"
 msgstr[2] "Совмещено {n} препаратов по опорным точкам"
 
-#: app/src/stain_target.rs:158
+#: app/src/stain_target.rs:160
 msgid "not a stain target: {}"
 msgstr "это не целевая окраска: {}"
 
-#: app/src/stain_target.rs:160
+#: app/src/stain_target.rs:162
 msgid "the stain target was saved by a newer eov (format {})"
 msgstr "целевая окраска сохранена более новой версией eov (формат {})"
 

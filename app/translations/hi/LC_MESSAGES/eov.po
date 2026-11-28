@@ -27,7 +27,7 @@ msgstr "कोई Vulkan, DirectX 12 या Metal ग्राफ़िक्स
 msgid "only software graphics adapters were found ({})"
 msgstr "केवल सॉफ़्टवेयर ग्राफ़िक्स एडैप्टर मिले ({})"
 
-#: app/src/backend.rs:224 app/src/win_console.rs:292
+#: app/src/backend.rs:233 app/src/win_console.rs:292
 msgid "eov could not start"
 msgstr "eov शुरू नहीं हो सका"
 
@@ -173,47 +173,47 @@ msgstr "चैनल नहीं बदले जा सके: {}"
 msgid "Channels · {}"
 msgstr "चैनल · {}"
 
-#: app/src/color.rs:296
+#: app/src/color.rs:303
 msgid "the slide has no colour profile"
 msgstr "स्लाइड में कोई रंग प्रोफ़ाइल नहीं है"
 
 #. Translators: {} is the error reading the slide gave.
-#: app/src/color.rs:298
+#: app/src/color.rs:305
 msgid "the colour profile cannot be read: {}"
 msgstr "रंग प्रोफ़ाइल पढ़ी नहीं जा सकती: {}"
 
 #. Translators: {} is the error of the profile, as the
 #. program that reads profiles words it.
-#: app/src/color.rs:302
+#: app/src/color.rs:309
 msgid "the colour profile cannot be read ({})"
 msgstr "रंग प्रोफ़ाइल पढ़ी नहीं जा सकती ({})"
 
 #. Translators: {} says which kind of profile it is instead.
-#: app/src/color.rs:306
+#: app/src/color.rs:313
 msgid "the colour profile is not an RGB profile ({})"
 msgstr "रंग प्रोफ़ाइल RGB प्रोफ़ाइल नहीं है ({})"
 
 #. Translators: {} is the error of the conversion, as the
 #. program that converts colours words it.
-#: app/src/color.rs:312
+#: app/src/color.rs:319
 msgid "the colour profile cannot be converted to sRGB ({})"
 msgstr "रंग प्रोफ़ाइल को sRGB में रूपांतरित नहीं किया जा सकता ({})"
 
-#: app/src/color.rs:316
+#: app/src/color.rs:323
 msgid "reading the colour profile failed unexpectedly"
 msgstr "रंग प्रोफ़ाइल पढ़ते समय अप्रत्याशित त्रुटि हुई"
 
 #. Translators: {} is the system's error.
-#: app/src/color.rs:318
+#: app/src/color.rs:325
 msgid "cannot start a worker thread: {}"
 msgstr "वर्कर थ्रेड शुरू नहीं किया जा सकता: {}"
 
-#: app/src/color.rs:578
+#: app/src/color.rs:585
 msgid "Reading the slide's colour profile…"
 msgstr "स्लाइड की रंग प्रोफ़ाइल पढ़ी जा रही है…"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:581
+#: app/src/color.rs:588
 msgid ""
 "Colour-managed: the slide's profile \"{}\" is converted to sRGB. Click to "
 "show the colours as scanned"
@@ -222,16 +222,16 @@ msgstr ""
 "रंग दिखाने के लिए क्लिक करें"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:586
+#: app/src/color.rs:593
 msgid "Colours as scanned. Click to convert the slide's profile \"{}\" to sRGB"
 msgstr ""
 "स्कैन किए गए रंग। स्लाइड की प्रोफ़ाइल “{}” को sRGB में रूपांतरित करने के लिए क्लिक करें"
 
-#: app/src/color.rs:589
+#: app/src/color.rs:596
 msgid "Not colour-managed: {}"
 msgstr "रंग-प्रबंधित नहीं: {}"
 
-#: app/src/color.rs:634 app/src/export_dialog.rs:229
+#: app/src/color.rs:641 app/src/export_dialog.rs:240
 msgid "Stain normalisation is unavailable for this slide: {}"
 msgstr "इस स्लाइड के लिए अभिरंजन सामान्यीकरण उपलब्ध नहीं है: {}"
 
@@ -500,18 +500,18 @@ msgid "unknown packaging"
 msgstr "अज्ञात पैकेजिंग"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/export_dialog.rs:208
+#: app/src/export_dialog.rs:219
 msgid "Colour-managed: \"{}\" converted to sRGB"
 msgstr "रंग-प्रबंधित: “{}” sRGB में रूपांतरित"
 
-#: app/src/export_dialog.rs:212
+#: app/src/export_dialog.rs:223
 msgid "Colours as scanned; the slide's colour profile is embedded"
 msgstr "स्कैन किए गए रंग; स्लाइड की रंग प्रोफ़ाइल एम्बेड की गई है"
 
 #. Translators: a note of the Export Image dialog. {letters} lists the
 #. letters (or characters) of labels people wrote on overlays (annotations,
 #. plugins) that the font of exported images does not have, such as "ș ț".
-#: app/src/export_dialog.rs:527
+#: app/src/export_dialog.rs:538
 msgid ""
 "This letter of the labels cannot be drawn into the image and is left blank: "
 "{letters}"
@@ -522,20 +522,20 @@ msgstr[0] ""
 "लेबलों का यह अक्षर छवि में नहीं बनाया जा सकता और खाली छोड़ा जाता है: {letters}"
 msgstr[1] "लेबलों के ये अक्षर छवि में नहीं बनाए जा सकते और खाली छोड़े जाते हैं: {letters}"
 
-#: app/src/export_dialog.rs:775
+#: app/src/export_dialog.rs:786
 msgid "No scale bar: the slide has no pixel size."
 msgstr "कोई स्केल बार नहीं: स्लाइड में पिक्सेल आकार दर्ज नहीं है।"
 
 #. Translators: a step of the colour processing the export cannot
 #. apply.
-#: app/src/export_dialog.rs:805
+#: app/src/export_dialog.rs:816
 msgid "Not applied: {}"
 msgstr "लागू नहीं किया गया: {}"
 
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. A coarser level of the slide filled their areas.
-#: app/src/export_dialog.rs:821
+#: app/src/export_dialog.rs:832
 msgid ""
 "{n} tile of {total} could not be read; its area was filled from a lower-"
 "resolution level."
@@ -550,85 +550,85 @@ msgstr[1] ""
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. Their areas show the background.
-#: app/src/export_dialog.rs:831
+#: app/src/export_dialog.rs:842
 msgid "{n} tile of {total} could not be read and is left as background."
 msgid_plural ""
 "{n} tiles of {total} could not be read and are left as background."
 msgstr[0] "{total} में से {n} टाइल पढ़ी नहीं जा सकी और उसकी जगह पृष्ठभूमि छोड़ी गई है।"
 msgstr[1] "{total} में से {n} टाइलें पढ़ी नहीं जा सकीं और उनकी जगह पृष्ठभूमि छोड़ी गई है।"
 
-#: app/src/export_dialog.rs:1167
+#: app/src/export_dialog.rs:1181
 msgid "Open a slide to export an image"
 msgstr "छवि निर्यात करने के लिए कोई स्लाइड खोलें"
 
-#: app/src/export_dialog.rs:1357
+#: app/src/export_dialog.rs:1383
 msgid "Preview failed: {}"
 msgstr "पूर्वावलोकन विफल: {}"
 
-#: app/src/export_dialog.rs:1382
+#: app/src/export_dialog.rs:1408
 msgid "The slide is no longer shown in this pane"
 msgstr "यह स्लाइड अब इस फलक में नहीं दिखाई जा रही है"
 
 #. Translators: a file type in the Export Image dialog.
-#: app/src/export_dialog.rs:1389
+#: app/src/export_dialog.rs:1415
 msgid "PNG image"
 msgstr "PNG छवि"
 
-#: app/src/export_dialog.rs:1390
+#: app/src/export_dialog.rs:1416
 msgid "JPEG image"
 msgstr "JPEG छवि"
 
-#: app/src/export_dialog.rs:1391
+#: app/src/export_dialog.rs:1417
 msgid "TIFF image"
 msgstr "TIFF छवि"
 
-#: app/src/export_dialog.rs:1418
+#: app/src/export_dialog.rs:1444
 msgid "Exporting {}"
 msgstr "{} का निर्यात किया जा रहा है"
 
-#: app/src/export_dialog.rs:1470
+#: app/src/export_dialog.rs:1496
 msgid "{width} × {height} px, saved to {path}"
 msgstr "{width} × {height} px, {path} में सहेजा गया"
 
-#: app/src/export_dialog.rs:1477
+#: app/src/export_dialog.rs:1503
 msgid "Exported {}"
 msgstr "{} का निर्यात किया गया"
 
-#: app/src/export_dialog.rs:1485 app/src/save_copy.rs:621
+#: app/src/export_dialog.rs:1511 app/src/save_copy.rs:621
 msgid "{} is incomplete"
 msgstr "{} अपूर्ण है"
 
-#: app/src/export_dialog.rs:1491
+#: app/src/export_dialog.rs:1517
 msgid "Export cancelled"
 msgstr "निर्यात रद्द किया गया"
 
-#: app/src/export_dialog.rs:1494
+#: app/src/export_dialog.rs:1520
 msgid "Could not export {}"
 msgstr "{} का निर्यात नहीं किया जा सका"
 
-#: app/src/export_dialog.rs:1522
+#: app/src/export_dialog.rs:1548
 msgid "No slide to copy in this pane"
 msgstr "इस फलक में कॉपी करने के लिए कोई स्लाइड नहीं है"
 
-#: app/src/export_dialog.rs:1531
+#: app/src/export_dialog.rs:1557
 msgid "Copying the view…"
 msgstr "दृश्य कॉपी किया जा रहा है…"
 
-#: app/src/export_dialog.rs:1564 app/src/export_dialog.rs:1576
+#: app/src/export_dialog.rs:1590 app/src/export_dialog.rs:1602
 msgid "Could not copy the view"
 msgstr "दृश्य कॉपी नहीं किया जा सका"
 
-#: app/src/export_dialog.rs:1586
+#: app/src/export_dialog.rs:1612
 msgid "Viewport image copied to the clipboard"
 msgstr "व्यूपोर्ट की छवि क्लिपबोर्ड पर कॉपी की गई"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1593
+#: app/src/export_dialog.rs:1619
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "इसके बजाय “छवि निर्यात करें” (Ctrl+E) दृश्य को एक फ़ाइल में सहेजता है।"
 
-#: app/src/export_dialog.rs:1596
+#: app/src/export_dialog.rs:1622
 msgid "Could not copy the image to the clipboard"
 msgstr "छवि क्लिपबोर्ड पर कॉपी नहीं की जा सकी"
 
@@ -2034,7 +2034,7 @@ msgid "Save the stain target"
 msgstr "अभिरंजन लक्ष्य सहेजें"
 
 #: app/src/host_ui/stain_targets.rs:141 app/src/host_ui/stain_targets.rs:166
-#: app/src/stain_target.rs:122
+#: app/src/stain_target.rs:124
 msgid "Stain target"
 msgstr "अभिरंजन लक्ष्य"
 
@@ -2058,22 +2058,22 @@ msgstr "यह फ़ाइल अभिरंजन लक्ष्य नह�
 msgid "Could not load the stain target"
 msgstr "अभिरंजन लक्ष्य लोड नहीं किया जा सका"
 
-#: app/src/host_ui/stain_targets.rs:191
+#: app/src/host_ui/stain_targets.rs:192
 msgid "Normalising to \"{}\""
 msgstr "“{}” के अनुसार सामान्यीकरण किया जा रहा है"
 
-#: app/src/host_ui/stain_targets.rs:192
+#: app/src/host_ui/stain_targets.rs:193
 msgid "Normalising to the reference H&E (Macenko)"
 msgstr "संदर्भ H&E (Macenko) के अनुसार सामान्यीकरण किया जा रहा है"
 
-#: app/src/host_ui/stain_targets.rs:197
+#: app/src/host_ui/stain_targets.rs:198
 msgid "Could not change the stain target"
 msgstr "अभिरंजन लक्ष्य नहीं बदला जा सका"
 
 #. Translators: "exports follow" means that exported images with
 #. stain normalisation on are mapped onto this appearance too; it
 #. does not mean that a list of exports comes next.
-#: app/src/host_ui/stain_targets.rs:218
+#: app/src/host_ui/stain_targets.rs:221
 msgid ""
 "Every pane with stain normalisation on maps its slide onto this appearance; "
 "exports follow."
@@ -2470,7 +2470,7 @@ msgstr "{file}: {reason}"
 msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr "GPU रेंडरर उपलब्ध नहीं है; स्लाइडें CPU रेंडरर द्वारा रेंडर की जा रही हैं"
 
-#: app/src/main.rs:460
+#: app/src/main.rs:461
 msgid "Unknown language"
 msgstr "अज्ञात भाषा"
 
@@ -3887,11 +3887,11 @@ msgid_plural "Aligned {n} slides from landmarks"
 msgstr[0] "लैंडमार्क से {n} स्लाइड संरेखित की गई"
 msgstr[1] "लैंडमार्क से {n} स्लाइडें संरेखित की गईं"
 
-#: app/src/stain_target.rs:158
+#: app/src/stain_target.rs:160
 msgid "not a stain target: {}"
 msgstr "अभिरंजन लक्ष्य नहीं है: {}"
 
-#: app/src/stain_target.rs:160
+#: app/src/stain_target.rs:162
 msgid "the stain target was saved by a newer eov (format {})"
 msgstr "अभिरंजन लक्ष्य eov के नए संस्करण द्वारा सहेजा गया था (प्रारूप {})"
 

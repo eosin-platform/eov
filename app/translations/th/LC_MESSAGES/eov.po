@@ -27,7 +27,7 @@ msgstr "ไม่พบอะแดปเตอร์กราฟิก Vulkan, 
 msgid "only software graphics adapters were found ({})"
 msgstr "พบเฉพาะอะแดปเตอร์กราฟิกแบบซอฟต์แวร์ ({})"
 
-#: app/src/backend.rs:224 app/src/win_console.rs:292
+#: app/src/backend.rs:233 app/src/win_console.rs:292
 msgid "eov could not start"
 msgstr "eov เริ่มทำงานไม่ได้"
 
@@ -168,62 +168,62 @@ msgstr "ไม่สามารถเปลี่ยนช่องสัญญ
 msgid "Channels · {}"
 msgstr "ช่องสัญญาณ · {}"
 
-#: app/src/color.rs:296
+#: app/src/color.rs:303
 msgid "the slide has no colour profile"
 msgstr "สไลด์ไม่มีโปรไฟล์สี"
 
 #. Translators: {} is the error reading the slide gave.
-#: app/src/color.rs:298
+#: app/src/color.rs:305
 msgid "the colour profile cannot be read: {}"
 msgstr "อ่านโปรไฟล์สีไม่ได้: {}"
 
 #. Translators: {} is the error of the profile, as the
 #. program that reads profiles words it.
-#: app/src/color.rs:302
+#: app/src/color.rs:309
 msgid "the colour profile cannot be read ({})"
 msgstr "อ่านโปรไฟล์สีไม่ได้ ({})"
 
 #. Translators: {} says which kind of profile it is instead.
-#: app/src/color.rs:306
+#: app/src/color.rs:313
 msgid "the colour profile is not an RGB profile ({})"
 msgstr "โปรไฟล์สีไม่ใช่โปรไฟล์ RGB ({})"
 
 #. Translators: {} is the error of the conversion, as the
 #. program that converts colours words it.
-#: app/src/color.rs:312
+#: app/src/color.rs:319
 msgid "the colour profile cannot be converted to sRGB ({})"
 msgstr "แปลงโปรไฟล์สีเป็น sRGB ไม่ได้ ({})"
 
-#: app/src/color.rs:316
+#: app/src/color.rs:323
 msgid "reading the colour profile failed unexpectedly"
 msgstr "การอ่านโปรไฟล์สีล้มเหลวโดยไม่คาดคิด"
 
 #. Translators: {} is the system's error.
-#: app/src/color.rs:318
+#: app/src/color.rs:325
 msgid "cannot start a worker thread: {}"
 msgstr "เริ่มเธรดทำงานไม่ได้: {}"
 
-#: app/src/color.rs:578
+#: app/src/color.rs:585
 msgid "Reading the slide's colour profile…"
 msgstr "กำลังอ่านโปรไฟล์สีของสไลด์…"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:581
+#: app/src/color.rs:588
 msgid ""
 "Colour-managed: the slide's profile \"{}\" is converted to sRGB. Click to "
 "show the colours as scanned"
 msgstr "จัดการสีแล้ว: แปลงโปรไฟล์ “{}” ของสไลด์เป็น sRGB คลิกเพื่อแสดงสีตามที่สแกน"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/color.rs:586
+#: app/src/color.rs:593
 msgid "Colours as scanned. Click to convert the slide's profile \"{}\" to sRGB"
 msgstr "สีตามที่สแกน คลิกเพื่อแปลงโปรไฟล์ “{}” ของสไลด์เป็น sRGB"
 
-#: app/src/color.rs:589
+#: app/src/color.rs:596
 msgid "Not colour-managed: {}"
 msgstr "ไม่มีการจัดการสี: {}"
 
-#: app/src/color.rs:634 app/src/export_dialog.rs:229
+#: app/src/color.rs:641 app/src/export_dialog.rs:240
 msgid "Stain normalisation is unavailable for this slide: {}"
 msgstr "ใช้การปรับมาตรฐานสีย้อมกับสไลด์นี้ไม่ได้: {}"
 
@@ -474,18 +474,18 @@ msgid "unknown packaging"
 msgstr "รูปแบบแพ็กเกจที่ไม่รู้จัก"
 
 #. Translators: {} is the name of the slide's ICC colour profile.
-#: app/src/export_dialog.rs:208
+#: app/src/export_dialog.rs:219
 msgid "Colour-managed: \"{}\" converted to sRGB"
 msgstr "จัดการสีแล้ว: แปลง “{}” เป็น sRGB"
 
-#: app/src/export_dialog.rs:212
+#: app/src/export_dialog.rs:223
 msgid "Colours as scanned; the slide's colour profile is embedded"
 msgstr "สีตามที่สแกน ฝังโปรไฟล์สีของสไลด์ไว้ในไฟล์"
 
 #. Translators: a note of the Export Image dialog. {letters} lists the
 #. letters (or characters) of labels people wrote on overlays (annotations,
 #. plugins) that the font of exported images does not have, such as "ș ț".
-#: app/src/export_dialog.rs:527
+#: app/src/export_dialog.rs:538
 msgid ""
 "This letter of the labels cannot be drawn into the image and is left blank: "
 "{letters}"
@@ -494,20 +494,20 @@ msgid_plural ""
 "blank: {letters}"
 msgstr[0] "ตัวอักษรต่อไปนี้ของป้ายกำกับวาดลงในภาพไม่ได้ จึงเว้นว่างไว้: {letters}"
 
-#: app/src/export_dialog.rs:775
+#: app/src/export_dialog.rs:786
 msgid "No scale bar: the slide has no pixel size."
 msgstr "ไม่มีแถบมาตราส่วน: สไลด์ไม่มีขนาดพิกเซล"
 
 #. Translators: a step of the colour processing the export cannot
 #. apply.
-#: app/src/export_dialog.rs:805
+#: app/src/export_dialog.rs:816
 msgid "Not applied: {}"
 msgstr "ไม่ได้นำไปใช้: {}"
 
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. A coarser level of the slide filled their areas.
-#: app/src/export_dialog.rs:821
+#: app/src/export_dialog.rs:832
 msgid ""
 "{n} tile of {total} could not be read; its area was filled from a lower-"
 "resolution level."
@@ -520,84 +520,84 @@ msgstr[0] ""
 #. Translators: {n} tiles of the slide could not be read for an
 #. export (the form follows {n}); {total} is the number of tiles
 #. of the image. Their areas show the background.
-#: app/src/export_dialog.rs:831
+#: app/src/export_dialog.rs:842
 msgid "{n} tile of {total} could not be read and is left as background."
 msgid_plural ""
 "{n} tiles of {total} could not be read and are left as background."
 msgstr[0] "อ่านไทล์ {n} จาก {total} ชิ้นไม่ได้ บริเวณดังกล่าวจึงแสดงเป็นพื้นหลัง"
 
-#: app/src/export_dialog.rs:1167
+#: app/src/export_dialog.rs:1181
 msgid "Open a slide to export an image"
 msgstr "เปิดสไลด์เพื่อส่งออกภาพ"
 
-#: app/src/export_dialog.rs:1357
+#: app/src/export_dialog.rs:1383
 msgid "Preview failed: {}"
 msgstr "แสดงตัวอย่างไม่สำเร็จ: {}"
 
-#: app/src/export_dialog.rs:1382
+#: app/src/export_dialog.rs:1408
 msgid "The slide is no longer shown in this pane"
 msgstr "สไลด์ไม่ได้แสดงในบานหน้าต่างนี้แล้ว"
 
 #. Translators: a file type in the Export Image dialog.
-#: app/src/export_dialog.rs:1389
+#: app/src/export_dialog.rs:1415
 msgid "PNG image"
 msgstr "ภาพ PNG"
 
-#: app/src/export_dialog.rs:1390
+#: app/src/export_dialog.rs:1416
 msgid "JPEG image"
 msgstr "ภาพ JPEG"
 
-#: app/src/export_dialog.rs:1391
+#: app/src/export_dialog.rs:1417
 msgid "TIFF image"
 msgstr "ภาพ TIFF"
 
-#: app/src/export_dialog.rs:1418
+#: app/src/export_dialog.rs:1444
 msgid "Exporting {}"
 msgstr "กำลังส่งออก {}"
 
-#: app/src/export_dialog.rs:1470
+#: app/src/export_dialog.rs:1496
 msgid "{width} × {height} px, saved to {path}"
 msgstr "{width} × {height} px บันทึกไปที่ {path}"
 
-#: app/src/export_dialog.rs:1477
+#: app/src/export_dialog.rs:1503
 msgid "Exported {}"
 msgstr "ส่งออก {} แล้ว"
 
-#: app/src/export_dialog.rs:1485 app/src/save_copy.rs:621
+#: app/src/export_dialog.rs:1511 app/src/save_copy.rs:621
 msgid "{} is incomplete"
 msgstr "{} ไม่สมบูรณ์"
 
-#: app/src/export_dialog.rs:1491
+#: app/src/export_dialog.rs:1517
 msgid "Export cancelled"
 msgstr "ยกเลิกการส่งออกแล้ว"
 
-#: app/src/export_dialog.rs:1494
+#: app/src/export_dialog.rs:1520
 msgid "Could not export {}"
 msgstr "ไม่สามารถส่งออก {} ได้"
 
-#: app/src/export_dialog.rs:1522
+#: app/src/export_dialog.rs:1548
 msgid "No slide to copy in this pane"
 msgstr "ไม่มีสไลด์ให้คัดลอกในบานหน้าต่างนี้"
 
-#: app/src/export_dialog.rs:1531
+#: app/src/export_dialog.rs:1557
 msgid "Copying the view…"
 msgstr "กำลังคัดลอกมุมมอง…"
 
-#: app/src/export_dialog.rs:1564 app/src/export_dialog.rs:1576
+#: app/src/export_dialog.rs:1590 app/src/export_dialog.rs:1602
 msgid "Could not copy the view"
 msgstr "ไม่สามารถคัดลอกมุมมองได้"
 
-#: app/src/export_dialog.rs:1586
+#: app/src/export_dialog.rs:1612
 msgid "Viewport image copied to the clipboard"
 msgstr "คัดลอกภาพในพื้นที่แสดงภาพไปยังคลิปบอร์ดแล้ว"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1593
+#: app/src/export_dialog.rs:1619
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "ใช้ “ส่งออกภาพ” (Ctrl+E) เพื่อบันทึกมุมมองเป็นไฟล์แทน"
 
-#: app/src/export_dialog.rs:1596
+#: app/src/export_dialog.rs:1622
 msgid "Could not copy the image to the clipboard"
 msgstr "ไม่สามารถคัดลอกภาพไปยังคลิปบอร์ดได้"
 
@@ -1985,7 +1985,7 @@ msgid "Save the stain target"
 msgstr "บันทึกเป้าหมายสีย้อม"
 
 #: app/src/host_ui/stain_targets.rs:141 app/src/host_ui/stain_targets.rs:166
-#: app/src/stain_target.rs:122
+#: app/src/stain_target.rs:124
 msgid "Stain target"
 msgstr "เป้าหมายสีย้อม"
 
@@ -2009,22 +2009,22 @@ msgstr "ใช้ไฟล์นี้เป็นเป้าหมายสี
 msgid "Could not load the stain target"
 msgstr "ไม่สามารถโหลดเป้าหมายสีย้อมได้"
 
-#: app/src/host_ui/stain_targets.rs:191
+#: app/src/host_ui/stain_targets.rs:192
 msgid "Normalising to \"{}\""
 msgstr "ปรับมาตรฐานสีย้อมตาม “{}”"
 
-#: app/src/host_ui/stain_targets.rs:192
+#: app/src/host_ui/stain_targets.rs:193
 msgid "Normalising to the reference H&E (Macenko)"
 msgstr "ปรับมาตรฐานสีย้อมตาม H&E อ้างอิง (Macenko)"
 
-#: app/src/host_ui/stain_targets.rs:197
+#: app/src/host_ui/stain_targets.rs:198
 msgid "Could not change the stain target"
 msgstr "ไม่สามารถเปลี่ยนเป้าหมายสีย้อมได้"
 
 #. Translators: "exports follow" means that exported images with
 #. stain normalisation on are mapped onto this appearance too; it
 #. does not mean that a list of exports comes next.
-#: app/src/host_ui/stain_targets.rs:218
+#: app/src/host_ui/stain_targets.rs:221
 msgid ""
 "Every pane with stain normalisation on maps its slide onto this appearance; "
 "exports follow."
@@ -2417,7 +2417,7 @@ msgstr "{file}: {reason}"
 msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr "ใช้ตัวเรนเดอร์ GPU ไม่ได้ สไลด์จะวาดด้วยตัวเรนเดอร์ CPU"
 
-#: app/src/main.rs:460
+#: app/src/main.rs:461
 msgid "Unknown language"
 msgstr "ไม่รู้จักภาษา"
 
@@ -3787,11 +3787,11 @@ msgid "Aligned {n} slide from landmarks"
 msgid_plural "Aligned {n} slides from landmarks"
 msgstr[0] "จัดแนวสไลด์ {n} แผ่นจากจุดอ้างอิงแล้ว"
 
-#: app/src/stain_target.rs:158
+#: app/src/stain_target.rs:160
 msgid "not a stain target: {}"
 msgstr "ไม่ใช่เป้าหมายสีย้อม: {}"
 
-#: app/src/stain_target.rs:160
+#: app/src/stain_target.rs:162
 msgid "the stain target was saved by a newer eov (format {})"
 msgstr "เป้าหมายสีย้อมนี้บันทึกโดย eov เวอร์ชันที่ใหม่กว่า (รูปแบบ {})"
 
