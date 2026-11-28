@@ -450,6 +450,7 @@ fn main() -> Result<()> {
     ui.show()?;
     info!("Application window shown");
     backend::warn_if_position_ignored(&ui, launch_options.window_geometry);
+    clipboard::init(&ui);
 
     host.ready();
     launch::report_problems(&problems);
@@ -497,7 +498,11 @@ fn main() -> Result<()> {
         });
     }
 
-    ui.run()?;
+    let ran = ui.run();
+    // The Wayland clipboard uses the window's connection, which closes
+    // after `main`.
+    clipboard::shutdown();
+    ran?;
 
     // Copies still being written are cancelled, so no partial file is left.
     save_copy::shutdown();

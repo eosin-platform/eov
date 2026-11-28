@@ -706,21 +706,11 @@ msgstr "Slika prikaznega območja je kopirana v odložišče"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"Različica Flatpak v okolju Wayland še ne more kopirati slik v odložišče. "
-"Namesto tega ukaz »Izvozi sliko« (Ctrl+E) shrani pogled v datoteko."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "Namesto tega ukaz »Izvozi sliko« (Ctrl+E) shrani pogled v datoteko."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "Slike ni bilo mogoče kopirati v odložišče"
 
@@ -2589,7 +2579,7 @@ msgstr "{file}: {reason}"
 msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr "Upodabljalnik GPU ni na voljo; preparate izrisuje upodabljalnik CPU"
 
-#: app/src/main.rs:459
+#: app/src/main.rs:460
 msgid "Unknown language"
 msgstr "Neznan jezik"
 

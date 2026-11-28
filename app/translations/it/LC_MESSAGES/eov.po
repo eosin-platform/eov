@@ -650,21 +650,11 @@ msgstr "Immagine dell'area di visualizzazione copiata negli appunti"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"Con Wayland il Flatpak non può ancora copiare immagini negli appunti. In "
-"alternativa, Esporta immagine (Ctrl+E) salva la vista in un file."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr "In alternativa, Esporta immagine (Ctrl+E) salva la vista in un file."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "Impossibile copiare l'immagine negli appunti"
 
@@ -2502,7 +2492,7 @@ msgid "GPU renderer unavailable; slides are drawn by the CPU renderer"
 msgstr ""
 "Renderer GPU non disponibile; i vetrini vengono disegnati dal renderer CPU"
 
-#: app/src/main.rs:459
+#: app/src/main.rs:460
 msgid "Unknown language"
 msgstr "Lingua sconosciuta"
 

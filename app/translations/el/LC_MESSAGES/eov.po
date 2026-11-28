@@ -653,22 +653,12 @@ msgstr "Η εικόνα του πεδίου προβολής αντιγράφη�
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"Το Flatpak δεν μπορεί ακόμη να τοποθετεί εικόνες στο πρόχειρο σε Wayland. "
-"Αντί γι' αυτό, η «Εξαγωγή εικόνας» (Ctrl+E) αποθηκεύει την προβολή σε αρχείο."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr ""
 "Αντί γι' αυτό, η «Εξαγωγή εικόνας» (Ctrl+E) αποθηκεύει την προβολή σε αρχείο."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "Δεν ήταν δυνατή η αντιγραφή της εικόνας στο πρόχειρο"
 
@@ -2522,7 +2512,7 @@ msgstr ""
 "Η μηχανή απόδοσης GPU δεν είναι διαθέσιμη· τα πλακίδια σχεδιάζονται από τη "
 "μηχανή απόδοσης CPU"
 
-#: app/src/main.rs:459
+#: app/src/main.rs:460
 msgid "Unknown language"
 msgstr "Άγνωστη γλώσσα"
 

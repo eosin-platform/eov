@@ -1588,21 +1588,9 @@ fn copied_notice(copied: bool) {
                 None,
             );
         } else {
-            // The Flatpak has no X11 under Wayland, and eov's clipboard
-            // needs it for images (SH-10).
-            let flatpak_wayland = std::env::var_os("FLATPAK_ID").is_some()
-                && std::env::var_os("WAYLAND_DISPLAY").is_some();
-            let detail = if flatpak_wayland {
-                // Translators: "Export Image" is the menu item, Ctrl+E its
-                // key.
-                tr!(
-                    "The Flatpak cannot put images on the clipboard under Wayland yet. Export Image (Ctrl+E) saves the view to a file instead."
-                )
-            } else {
-                // Translators: "Export Image" is the menu item, Ctrl+E its
-                // key.
-                tr!("Export Image (Ctrl+E) saves the view to a file instead.")
-            };
+            // Translators: "Export Image" is the menu item, Ctrl+E its
+            // key.
+            let detail = tr!("Export Image (Ctrl+E) saves the view to a file instead.");
             host.notify(
                 NotifyLevel::Error,
                 &tr!("Could not copy the image to the clipboard"),

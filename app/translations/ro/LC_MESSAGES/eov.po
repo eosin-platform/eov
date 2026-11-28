@@ -680,22 +680,12 @@ msgstr "Imaginea zonei de afișare a fost copiată în clipboard"
 
 #. Translators: "Export Image" is the menu item, Ctrl+E its
 #. key.
-#: app/src/export_dialog.rs:1599
-msgid ""
-"The Flatpak cannot put images on the clipboard under Wayland yet. Export "
-"Image (Ctrl+E) saves the view to a file instead."
-msgstr ""
-"Versiunea Flatpak nu poate încă pune imagini în clipboard sub Wayland. "
-"„Exportă imaginea” (Ctrl+E) salvează în schimb vizualizarea într-un fișier."
-
-#. Translators: "Export Image" is the menu item, Ctrl+E its
-#. key.
-#: app/src/export_dialog.rs:1604
+#: app/src/export_dialog.rs:1593
 msgid "Export Image (Ctrl+E) saves the view to a file instead."
 msgstr ""
 "„Exportă imaginea” (Ctrl+E) salvează în schimb vizualizarea într-un fișier."
 
-#: app/src/export_dialog.rs:1608
+#: app/src/export_dialog.rs:1596
 msgid "Could not copy the image to the clipboard"
 msgstr "Nu s-a putut copia imaginea în clipboard"
 
@@ -2550,7 +2540,7 @@ msgstr ""
 "Motorul de randare GPU nu este disponibil; lamele sunt desenate de motorul "
 "de randare CPU"
 
-#: app/src/main.rs:459
+#: app/src/main.rs:460
 msgid "Unknown language"
 msgstr "Limbă necunoscută"
 
