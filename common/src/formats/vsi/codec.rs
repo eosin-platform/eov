@@ -364,9 +364,10 @@ impl TileFormat {
             other => return Err(format!("BMP: {other}-bit pixels")),
         };
         let row_bytes = (width * bytes_per_pixel).div_ceil(4) * 4;
+        let body_bytes = row_bytes.checked_mul(rows).ok_or("BMP: too large")?;
         let body = data
             .get(start..)
-            .filter(|body| body.len() >= row_bytes * rows)
+            .filter(|body| body.len() >= body_bytes)
             .ok_or("BMP: truncated pixels")?;
         let components = usize::from(self.components);
         let mut out = vec![0u8; width * rows * components];

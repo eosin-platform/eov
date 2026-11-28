@@ -309,15 +309,16 @@ impl Scene {
                 continue;
             }
             let stack = &layout.document.stacks[*index];
-            let same_scale = match (main_stack.pixel_size_um, stack.pixel_size_um) {
+            let why = match (main_stack.pixel_size_um, stack.pixel_size_um) {
                 (Some((ax, ay)), Some((bx, by))) => {
-                    (ax - bx).abs() <= ax.abs() * SAME_SCALE
-                        && (ay - by).abs() <= ay.abs() * SAME_SCALE
+                    let same = (ax - bx).abs() <= ax.abs() * SAME_SCALE
+                        && (ay - by).abs() <= ay.abs() * SAME_SCALE;
+                    (!same).then_some("another magnification")
                 }
-                _ => false,
+                _ => Some("its pixel size is unknown"),
             };
-            if !same_scale {
-                others.push((*index, "another magnification".to_string()));
+            if let Some(why) = why {
+                others.push((*index, why.to_string()));
                 continue;
             }
             let placed = place(*index, &candidate.ets, main_stack.position_um);
@@ -443,36 +444,45 @@ impl Scene {
     }
 }
 
-/// The folder `_<name>_` next to the `.vsi` file.
+/// The folder `_<name>_` next to the `.vsi` file (or next to the file it
+/// links to).
 fn companion_folder(path: &Path) -> Result<PathBuf> {
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let wanted = format!("_{stem}_");
-    let parent = match path.parent() {
+    let mut wanted = std::ffi::OsString::from("_");
+    wanted.push(path.file_stem().unwrap_or_default());
+    wanted.push("_");
+    let mut directories = vec![match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
         _ => PathBuf::from("."),
-    };
-    let exact = parent.join(&wanted);
-    if exact.is_dir() {
-        return Ok(exact);
+    }];
+    if let Ok(target) = std::fs::canonicalize(path)
+        && let Some(parent) = target.parent()
+        && !directories.iter().any(|directory| directory == parent)
+    {
+        directories.push(parent.to_path_buf());
+    }
+    for directory in &directories {
+        let exact = directory.join(&wanted);
+        if exact.is_dir() {
+            return Ok(exact);
+        }
     }
     // A copy made on a file system that ignores case.
-    if let Ok(entries) = std::fs::read_dir(&parent) {
+    for directory in &directories {
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let candidate = entry.path();
-            if entry
-                .file_name()
-                .to_string_lossy()
-                .eq_ignore_ascii_case(&wanted)
-                && candidate.is_dir()
-            {
+            if entry.file_name().eq_ignore_ascii_case(&wanted) && candidate.is_dir() {
                 return Ok(candidate);
             }
         }
     }
     Err(Error::FileNotFound(format!(
-        "{}: the folder {wanted} with the slide's .ets image files is missing; it must sit \
-         next to the .vsi file",
-        file_name(path)
+        "{}: the folder {} with the slide's .ets image files is missing; it must sit next to \
+         the .vsi file",
+        file_name(path),
+        wanted.to_string_lossy()
     )))
 }
 

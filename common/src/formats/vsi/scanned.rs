@@ -102,6 +102,16 @@ impl Image {
                 ets.name()
             )));
         }
+        if format.compression == Compression::Raw
+            && format.components > 1
+            && ets.component_order != 1
+        {
+            return Err(Error::Unsupported(format!(
+                "{name}: uncompressed colour tiles with component order {} in {}",
+                ets.component_order,
+                ets.name()
+            )));
+        }
         check_tiles(name, &ets)?;
 
         // The dimensions after width and height, as the .vsi file describes

@@ -718,15 +718,24 @@ fn damaged_tiles_fail_alone() {
     assert!(fine[0].abs_diff(colour(200, 10, 0)[0]) <= 6);
 }
 
-/// Random damage to the .vsi or .ets file is an error or readable, never
+/// Random damage to the .vsi or .ets files is an error or readable, never
 /// a panic.
 #[test]
 fn random_damage_never_panics() {
     let dir = tempfile::tempdir().unwrap();
-    let path = brightfield_slide(dir.path());
-    let vsi = std::fs::read(&path).unwrap();
-    let ets_path = dir.path().join("_slide_/stack10002/frame_t.ets");
-    let ets = std::fs::read(&ets_path).unwrap();
+    let mut slides = vec![(
+        brightfield_slide(dir.path()),
+        vec!["_slide_/stack10002/frame_t.ets"],
+    )];
+    let areas = dir.path().join("areas");
+    std::fs::create_dir(&areas).unwrap();
+    slides.push((
+        two_area_slide(&areas, (400, 50), false),
+        vec![
+            "areas/_areas_/stack10002/frame_t.ets",
+            "areas/_areas_/stack10005/frame_t.ets",
+        ],
+    ));
     let mut state = 0x9E37_79B9u32;
     let mut next = || {
         state ^= state << 13;
@@ -734,44 +743,65 @@ fn random_damage_never_panics() {
         state ^= state << 5;
         state
     };
-    for round in 0..120 {
-        if round % 2 == 0 {
-            let mut bytes = vsi.clone();
-            for _ in 0..3 {
-                let at = next() as usize % bytes.len();
-                bytes[at] = next() as u8;
-            }
-            std::fs::write(&path, &bytes).unwrap();
-            std::fs::write(&ets_path, &ets).unwrap();
-        } else {
+    for (path, ets_files) in slides {
+        let vsi = std::fs::read(&path).unwrap();
+        let ets: Vec<(PathBuf, Vec<u8>)> = ets_files
+            .iter()
+            .map(|file| {
+                let file = dir.path().join(file);
+                let bytes = std::fs::read(&file).unwrap();
+                (file, bytes)
+            })
+            .collect();
+        for round in 0..160 {
+            // Back to the good files, then damage one of them.
             std::fs::write(&path, &vsi).unwrap();
-            let mut bytes = ets.clone();
-            // Mostly the headers and the tile table.
-            let region = if round % 4 == 1 {
-                0..300
-            } else {
-                bytes.len() - 400..bytes.len()
-            };
-            for _ in 0..3 {
-                let at = region.start + next() as usize % region.len();
-                bytes[at] = next() as u8;
+            for (file, bytes) in &ets {
+                std::fs::write(file, bytes).unwrap();
             }
-            std::fs::write(&ets_path, &bytes).unwrap();
-        }
-        if let Ok(opened) = open(&path) {
-            let level = opened.properties.levels.len() as u32 - 1;
-            let mut out = vec![0u8; 16 * 16 * 4];
-            let region = crate::wsi::source::Region {
-                x: 0,
-                y: 0,
-                level,
-                width: 16,
-                height: 16,
-            };
-            let _ =
-                opened
+            if round % 2 == 0 {
+                let mut bytes = vsi.clone();
+                for _ in 0..3 {
+                    let at = next() as usize % bytes.len();
+                    bytes[at] = next() as u8;
+                }
+                std::fs::write(&path, &bytes).unwrap();
+            } else {
+                let (file, good) = &ets[next() as usize % ets.len()];
+                let mut bytes = good.clone();
+                // Mostly the headers and the tile table.
+                let region = match round % 4 {
+                    1 => 0..300.min(bytes.len()),
+                    _ => bytes.len().saturating_sub(400)..bytes.len(),
+                };
+                for _ in 0..3 {
+                    let at = region.start + next() as usize % region.len();
+                    bytes[at] = next() as u8;
+                }
+                std::fs::write(file, &bytes).unwrap();
+            }
+            let Ok(opened) = open(&path) else { continue };
+            for level in 0..opened.properties.levels.len() as u32 {
+                for mode in [
+                    crate::wsi::AlphaMode::Straight,
+                    crate::wsi::AlphaMode::Composited,
+                ] {
+                    let mut out = vec![0u8; 40 * 24 * 4];
+                    let region = crate::wsi::source::Region {
+                        x: i64::from(next() % 400) - 30,
+                        y: i64::from(next() % 300) - 30,
+                        level,
+                        width: 40,
+                        height: 24,
+                    };
+                    let _ = opened.source.read_region_into(region, mode, &mut out);
+                }
+            }
+            for image in &opened.associated_images {
+                let _ = opened
                     .source
-                    .read_region_into(region, crate::wsi::AlphaMode::Straight, &mut out);
+                    .read_associated_image(&image.name, crate::wsi::AlphaMode::Straight);
+            }
         }
     }
 }
@@ -1327,5 +1357,226 @@ fn images_that_do_not_fit_are_listed() {
         );
         let others = wsi.property("vsi.other-images").unwrap();
         assert!(others.contains(why), "{others}");
+    }
+}
+
+/// An uncompressed RGB slide whose pixels are `colour` with the red and
+/// blue samples in the order `component_order` says.
+fn raw_rgb_slide(dir: &Path, component_order: u32) -> PathBuf {
+    let side = 16;
+    let mut tiles = Vec::new();
+    for row in 0..2u32 {
+        for column in 0..2u32 {
+            let mut data = Vec::new();
+            for y in 0..side {
+                for x in 0..side {
+                    data.extend_from_slice(&colour(column * side + x, row * side + y, 0));
+                }
+            }
+            tiles.push(TileSpec {
+                coords: vec![column, row, 0, 0],
+                data,
+            });
+        }
+    }
+    let mut ets = write_ets(
+        &EtsSpec {
+            pixel_type: 2,
+            components: 3,
+            compression: 0,
+            tile: (side, side),
+            background: vec![255, 255, 255],
+            sizes: vec![30, 20],
+            ndim: 4,
+        },
+        &tiles,
+    );
+    ets[64 + 148..64 + 152].copy_from_slice(&component_order.to_le_bytes());
+    write_slide(
+        dir,
+        "raw",
+        vec![image_meta(10001, "20x", 0, (30, 20), &[], vec![])],
+        &[(10001, ets)],
+    )
+}
+
+#[test]
+fn uncompressed_colour_is_read_in_the_order_the_file_says() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = raw_rgb_slide(dir.path(), 1);
+    let wsi = WsiFile::open_exclusive(&path).unwrap();
+    let px = wsi.read_region(20, 2, 0, 1, 1).unwrap();
+    assert_eq!(&px[..3], &colour(20, 2, 0));
+    // Colours past the second tile's last column (30) are padding in the
+    // stored tiles but outside the image: no data.
+    let edge = wsi
+        .read_region_with(28, 2, 0, 4, 1, crate::wsi::AlphaMode::Straight)
+        .unwrap();
+    assert_eq!(
+        &edge[4..8],
+        &[
+            colour(29, 2, 0)[0],
+            colour(29, 2, 0)[1],
+            colour(29, 2, 0)[2],
+            255
+        ]
+    );
+    assert_eq!(&edge[8..], &[0; 8], "outside the image");
+    // Another order is not guessed at.
+    let dir = tempfile::tempdir().unwrap();
+    let path = raw_rgb_slide(dir.path(), 2);
+    assert!(matches!(open_error(&path), Error::Unsupported(why) if why.contains("order")));
+}
+
+#[cfg(unix)]
+#[test]
+fn slides_open_through_symbolic_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = brightfield_slide(dir.path());
+    let links = tempfile::tempdir().unwrap();
+    let link = links.path().join("slide.vsi");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    let wsi = WsiFile::open_exclusive(&link).unwrap();
+    assert_eq!(wsi.properties().width, 300);
+    // A renamed link still finds the folder by its own name only.
+    let renamed = links.path().join("renamed.vsi");
+    std::os::unix::fs::symlink(&path, &renamed).unwrap();
+    assert!(open(&renamed).is_err());
+}
+
+/// Damaged copies of real metadata (below `EOV_VSI_SAMPLES`) parse or fail,
+/// and never panic or take long.
+#[test]
+#[ignore = "reads real samples from EOV_VSI_SAMPLES"]
+fn damaged_real_metadata_never_panics() {
+    let Some(samples) = std::env::var_os("EOV_VSI_SAMPLES") else {
+        eprintln!("EOV_VSI_SAMPLES is not set");
+        return;
+    };
+    let rounds: u32 = std::env::var("EOV_VSI_ROUNDS")
+        .ok()
+        .and_then(|rounds| rounds.parse().ok())
+        .unwrap_or(400);
+    let mut state = 0x1357_9BDFu32;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state
+    };
+    for path in vsi_files(Path::new(&samples)) {
+        let good = std::fs::read(&path).unwrap();
+        // The metadata (the rest is thumbnails).
+        let start = std::time::Instant::now();
+        let mut slowest = std::time::Duration::ZERO;
+        let mut parsed = 0;
+        for round in 0..rounds {
+            let mut bytes = good.clone();
+            for _ in 0..=next() % 8 {
+                let limit = if round % 3 == 0 {
+                    4096.min(bytes.len())
+                } else {
+                    bytes.len()
+                };
+                let at = next() as usize % limit;
+                bytes[at] = match next() % 4 {
+                    0 => 0,
+                    1 => 0xFF,
+                    2 => bytes[at].wrapping_add(1),
+                    _ => next() as u8,
+                };
+            }
+            let began = std::time::Instant::now();
+            if let Ok(fields) = tags::parse(&bytes, tags::ROOT) {
+                let document = metadata::document(&fields);
+                parsed += document.stacks.len();
+            }
+            slowest = slowest.max(began.elapsed());
+        }
+        println!(
+            "{}: {rounds} damaged copies, {parsed} images found, slowest parse {slowest:?}, {:?} in all",
+            path.file_name().unwrap().to_string_lossy(),
+            start.elapsed()
+        );
+        assert!(slowest < std::time::Duration::from_secs(5));
+    }
+}
+
+/// Damaged headers and tile tables of real .ets files (copies of the files
+/// below `EOV_VSI_SAMPLES` up to 64 MB) open or fail, and never panic.
+#[test]
+#[ignore = "reads real samples from EOV_VSI_SAMPLES"]
+fn damaged_real_image_files_never_panic() {
+    use std::io::{Seek, SeekFrom, Write};
+    let Some(samples) = std::env::var_os("EOV_VSI_SAMPLES") else {
+        eprintln!("EOV_VSI_SAMPLES is not set");
+        return;
+    };
+    let mut pending = vec![PathBuf::from(samples)];
+    let mut files = Vec::new();
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|e| e == "ets")
+                && entry.metadata().is_ok_and(|m| m.len() < 64 << 20)
+            {
+                files.push(path);
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = 0x0BAD_F00Du32;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state
+    };
+    for (number, source) in files.iter().enumerate() {
+        let copy = dir.path().join(format!("{number}.ets"));
+        std::fs::copy(source, &copy).unwrap();
+        let good = std::fs::read(&copy).unwrap();
+        let table = u64::from_le_bytes(good[32..40].try_into().unwrap()) as usize;
+        let mut opened = 0;
+        for round in 0..300 {
+            let mut changed = Vec::new();
+            for _ in 0..4 {
+                let at = match round % 3 {
+                    0 => next() as usize % 300,
+                    1 => table + next() as usize % (good.len() - table),
+                    _ => next() as usize % good.len(),
+                };
+                changed.push((at, next() as u8));
+            }
+            let mut file = std::fs::OpenOptions::new().write(true).open(&copy).unwrap();
+            for (at, value) in &changed {
+                file.seek(SeekFrom::Start(*at as u64)).unwrap();
+                file.write_all(&[*value]).unwrap();
+            }
+            file.flush().unwrap();
+            if let Ok(ets) = Ets::open(&copy, &ets::Hints::default()) {
+                opened += 1;
+                for _ in 0..6 {
+                    if ets.levels.len() > 1 {
+                        let level = next() % ets.levels.len() as u32;
+                        if let Some(index) = ets.any_tile(level)
+                            && let Ok(data) = ets.read_tile(index)
+                        {
+                            let _ = ets.format.check(&data);
+                            let _ = ets.format.decode(&data);
+                        }
+                    }
+                }
+            }
+            // Restore.
+            let mut file = std::fs::OpenOptions::new().write(true).open(&copy).unwrap();
+            for (at, _) in &changed {
+                file.seek(SeekFrom::Start(*at as u64)).unwrap();
+                file.write_all(&[good[*at]]).unwrap();
+            }
+        }
+        println!("{}: {opened}/300 damaged copies opened", source.display());
     }
 }

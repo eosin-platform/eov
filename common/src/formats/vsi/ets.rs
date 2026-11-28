@@ -26,6 +26,7 @@
 //! | 24 | 4 | quality |
 //! | 28 | 8 | tile width and height |
 //! | 108 | 40 | background value (the bytes of one pixel) |
+//! | 148 | 4 | sample order of colour pixels (1) |
 //! | 152 | 4 | whether a pyramid follows |
 //! | 184 | 4 | number of image dimensions listed after it (newer files) |
 //! | 188 | 4 each | the dimensions: width, height, then the sizes of the other dimensions (focal planes, channels, …) |
@@ -92,6 +93,8 @@ pub(super) struct Ets {
     file: PositionalFile,
     pub format: TileFormat,
     pub quality: u32,
+    /// How the samples of a pixel are ordered (1 in every file seen).
+    pub component_order: u32,
     /// The background value: the bytes of one pixel.
     pub background: Vec<u8>,
     /// Width and height of each level, full resolution first.
@@ -208,6 +211,7 @@ impl Ets {
         }
         let pixel_bytes = (components as usize * sample_type.bytes()).min(40);
         let background = header[108..108 + pixel_bytes].to_vec();
+        let component_order = u32_at(&header, 148);
         // The image dimensions, in newer files.
         let mut sizes = Vec::new();
         if header.len() >= 188 {
@@ -396,6 +400,7 @@ impl Ets {
             file,
             format,
             quality,
+            component_order,
             background,
             levels,
             extra,
@@ -529,6 +534,7 @@ pub(super) mod build {
         put(28, spec.tile.0);
         put(32, spec.tile.1);
         put(36, 1);
+        put(148, if spec.components == 3 { 1 } else { u32::MAX });
         put(152, 1);
         put(184, spec.sizes.len() as u32);
         for (i, size) in spec.sizes.iter().enumerate() {
