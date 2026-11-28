@@ -1288,6 +1288,16 @@ fn single_plane_series_are_openslides() {
         "OpenSlide opens it, not this reader"
     );
     let ours = open(&paths[0]).unwrap();
+    // The same slide whichever reads it.
+    assert_eq!(
+        ours.properties.quickhash1,
+        theirs.properties().quickhash1,
+        "the identity is the series"
+    );
+    assert_eq!(
+        ours.property_map.get("openslide.quickhash-1"),
+        theirs.property_map().get("openslide.quickhash-1")
+    );
     assert_eq!(ours.properties.levels.len(), 2);
     assert_eq!(
         (ours.properties.width, ours.properties.height),

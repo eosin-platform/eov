@@ -37,7 +37,9 @@
 //! | `dicom.optical-path-shown` | identifier of the optical path shown (when there are several) |
 //!
 //! The slide's comment says when the series has other optical paths than
-//! the one shown.
+//! the one shown. The slide's identity is its series: `openslide.quickhash-1`
+//! is OpenSlide's (the hash of the Series Instance UID), so that it is the
+//! same whichever reader opens the series.
 
 pub(crate) mod dict;
 pub(crate) mod frames;
@@ -55,6 +57,7 @@ use crate::wsi::AssociatedImage;
 use crate::wsi::metadata;
 use crate::wsi::source::Opened;
 use crate::{Error, Result};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -86,7 +89,26 @@ pub(crate) fn open(path: &Path) -> Result<Opened> {
         .get(described.primary)
         .or(instances.first())
         .ok_or_else(|| Error::InvalidFormat("the series has no images".into()))?;
-    super::raster::open(path, slide(primary, described))
+    let quickhash = primary.series_uid().map(|uid| quickhash(&uid));
+    let mut opened = super::raster::open(path, slide(primary, described))?;
+    // OpenSlide's identity of a DICOM series, so that a slide keeps its key
+    // whichever reader opens it.
+    if let Some(quickhash) = quickhash {
+        opened
+            .property_map
+            .insert("openslide.quickhash-1".into(), quickhash.clone());
+        opened.properties.quickhash1 = Some(quickhash);
+    }
+    Ok(opened)
+}
+
+/// OpenSlide's quickhash-1 of a DICOM series: SHA-256 of its Series Instance
+/// UID (and the NUL that ends the string).
+fn quickhash(series_uid: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(series_uid.as_bytes());
+    hasher.update([0]);
+    crate::file_id::hex_digest(&hasher.finalize().into())
 }
 
 /// The raster slide of a described series, with the attributes of

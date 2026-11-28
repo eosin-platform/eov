@@ -67,6 +67,9 @@ const MAX_FRAME_PIXELS: u64 = 1 << 26;
 const MAX_FOCAL_PLANES: u64 = 4_096;
 const MAX_OPTICAL_PATHS: u64 = 1_024;
 
+/// Z offsets this close (nm) are one focal plane: files round them.
+const PLANE_TOLERANCE: i64 = 5;
+
 /// A position or Z offset the file does not give.
 const UNKNOWN: i32 = i32::MIN;
 
@@ -399,6 +402,11 @@ fn neighbours(path: &Path) -> Vec<PathBuf> {
     files
 }
 
+/// Whether two Z offsets (nm) are those of different focal planes.
+fn differs(a: i32, b: i32) -> bool {
+    (i64::from(a) - i64::from(b)).abs() > PLANE_TOLERANCE
+}
+
 /// Most places of an image followed when looking for a stack.
 const MAX_TRACKED_PLACES: usize = 1 << 20;
 
@@ -427,7 +435,7 @@ impl ZOffsets {
         }
         match self.first {
             None => self.first = Some(z),
-            Some(first) if first == z => {}
+            Some(first) if !differs(first, z) => {}
             Some(_) => self.varied = true,
         }
         // Frames without a position cannot overlap.
@@ -435,7 +443,7 @@ impl ZOffsets {
             return false;
         }
         match self.places.get(&(place.path, place.x, place.y)) {
-            Some(known) => *known != z,
+            Some(known) => differs(*known, z),
             None => {
                 if self.places.len() < MAX_TRACKED_PLACES {
                     self.places.insert((place.path, place.x, place.y), z);
@@ -555,7 +563,7 @@ pub(crate) fn multifocal(path: &Path) -> bool {
         let known = levels.entry(size).or_default();
         if known
             .iter()
-            .any(|(image, other)| *image != preview.image && *other != z)
+            .any(|(image, other)| *image != preview.image && differs(*other, z))
         {
             return true;
         }
@@ -1165,9 +1173,6 @@ fn path_name(instance: &Instance, path: u16) -> Option<String> {
         .flatten()
 }
 
-/// Z offsets this close (nm) are one focal plane: files round them.
-const PLANE_TOLERANCE: i64 = 5;
-
 /// A frame placed at a position, before it is given a focal plane.
 #[derive(Debug, Clone, Copy)]
 struct PlacedFrame {
@@ -1200,7 +1205,7 @@ fn plane_keys(frames: &[PlacedFrame]) -> Vec<PlaneKey> {
         let mut end = start + 1;
         let mut offsets = 1;
         while end < order.len() && same_place(order[start], order[end]) {
-            if frames[order[end]].z != frames[order[end - 1]].z {
+            if differs(frames[order[end]].z, frames[order[end - 1]].z) {
                 offsets += 1;
             }
             end += 1;
@@ -1215,36 +1220,29 @@ fn plane_keys(frames: &[PlacedFrame]) -> Vec<PlaneKey> {
         .map(|frame| frame.z)
         .filter(|z| *z != UNKNOWN)
         .collect();
-    offsets.sort_unstable();
-    offsets.dedup();
-    let mut clusters: Vec<(i32, i32)> = Vec::new(); // (first, last)
-    for z in &offsets {
-        match clusters.last_mut() {
-            Some((_, last)) if i64::from(*z) - i64::from(*last) <= PLANE_TOLERANCE => *last = *z,
-            _ => clusters.push((*z, *z)),
-        }
-    }
-    let cluster_of = |z: i32| {
-        clusters
-            .partition_point(|(first, _)| *first <= z)
-            .checked_sub(1)
-    };
+    let first_of = z_clusters(&mut offsets);
+    let mut planes: Vec<i32> = offsets.iter().map(|z| first_of(*z)).collect();
+    planes.sort_unstable();
+    planes.dedup();
 
     if most_offsets <= 1 {
         // No stack: one plane.
-        let uniform = clusters.len() <= 1 && frames.iter().all(|frame| frame.z != UNKNOWN);
-        let key = match clusters.first() {
-            Some((z, _)) if uniform => PlaneKey::At(*z),
+        let uniform = planes.len() <= 1 && frames.iter().all(|frame| frame.z != UNKNOWN);
+        let key = match planes.first() {
+            Some(z) if uniform => PlaneKey::At(*z),
             _ => PlaneKey::Unknown(0),
         };
         return vec![key; frames.len()];
     }
-    if clusters.len() <= 4 * most_offsets {
+    if planes.len() <= 4 * most_offsets {
         return frames
             .iter()
-            .map(|frame| match cluster_of(frame.z) {
-                Some(cluster) if frame.z != UNKNOWN => PlaneKey::At(clusters[cluster].0),
-                _ => PlaneKey::Unknown(0),
+            .map(|frame| {
+                if frame.z == UNKNOWN {
+                    PlaneKey::Unknown(0)
+                } else {
+                    PlaneKey::At(first_of(frame.z))
+                }
             })
             .collect();
     }
@@ -1255,10 +1253,10 @@ fn plane_keys(frames: &[PlacedFrame]) -> Vec<PlaneKey> {
         rank = match position.checked_sub(1) {
             Some(previous) if same_place(order[previous], index) => {
                 // A repeated frame (the same Z offset) is the same plane.
-                if frames[order[previous]].z == frames[index].z {
-                    rank
-                } else {
+                if differs(frames[order[previous]].z, frames[index].z) {
                     rank + 1
+                } else {
+                    rank
                 }
             }
             _ => 0,
@@ -1359,6 +1357,53 @@ fn sparse_placements(image: &Image<'_>) -> Vec<Placement> {
 /// The images of a level (by size) with the placements of their frames:
 /// index of the image, and its planes and optical paths.
 type LevelImages = ((u64, u64), Vec<(usize, Vec<Placement>)>);
+
+/// Gives focal planes whose Z offsets differ by rounding only, in several
+/// images or levels, the Z offset of the first of them.
+fn merge_planes(levels: &mut [LevelImages]) {
+    let mut offsets: Vec<i32> = levels
+        .iter()
+        .flat_map(|(_, images)| images)
+        .flat_map(|(_, placements)| placements)
+        .filter_map(|placement| match placement.plane {
+            PlaneKey::At(z) => Some(z),
+            PlaneKey::Unknown(_) => None,
+        })
+        .collect();
+    let first_of = z_clusters(&mut offsets);
+    for (_, images) in levels {
+        for (_, placements) in images {
+            for placement in placements {
+                if let PlaneKey::At(z) = placement.plane {
+                    placement.plane = PlaneKey::At(first_of(z));
+                }
+            }
+        }
+    }
+}
+
+/// Clusters of Z offsets (nm) that differ by rounding only: the first of the
+/// cluster of an offset.
+fn z_clusters(offsets: &mut Vec<i32>) -> impl Fn(i32) -> i32 + use<> {
+    offsets.sort_unstable();
+    offsets.dedup();
+    let mut clusters: Vec<(i32, i32)> = Vec::new(); // (first, last)
+    for z in offsets.iter() {
+        match clusters.last_mut() {
+            // No cluster is wider than the tolerance: heights that run into
+            // one another (a focus map) do not become one plane.
+            Some((first, last)) if !differs(*first, *z) => *last = *z,
+            _ => clusters.push((*z, *z)),
+        }
+    }
+    move |z| {
+        clusters
+            .partition_point(|(first, _)| *first <= z)
+            .checked_sub(1)
+            .and_then(|index| clusters.get(index))
+            .map_or(z, |(first, _)| *first)
+    }
+}
 
 /// Makes the [`Part`] of an instance (once).
 type PartOf<'a> = dyn FnMut(usize, Format, &[Instance]) -> Option<Arc<Part>> + 'a;
@@ -1464,7 +1509,8 @@ pub(crate) fn describe(instances: &[Instance]) -> Result<Series> {
         }
         kept.push(level);
     }
-    let levels = kept;
+    let mut levels = kept;
+    merge_planes(&mut levels);
 
     // The optical path shown: the first of the Optical Path Sequence of
     // the level-0 image that it has frames for, else the first path any
@@ -1768,6 +1814,27 @@ mod tests {
         for (index, key) in keys.iter().enumerate() {
             let rank = [2, 0, 1][index % 3];
             assert_eq!(*key, Unknown(rank), "frame {index}");
+        }
+        // Planes 1.5 µm apart at heights that run into one another across
+        // the places: still planes of the places.
+        let mut frames = Vec::new();
+        for place in 0..64 {
+            for k in 0..3 {
+                frames.push((place * 256, 0, k * 1500 + place * 2));
+            }
+        }
+        for (index, key) in plane_keys(&placed(&frames)).iter().enumerate() {
+            assert_eq!(*key, Unknown((index % 3) as u32), "frame {index}");
+        }
+        // Planes written with noise within the tolerance are planes.
+        let mut frames = Vec::new();
+        for place in 0..64 {
+            for k in 0..3 {
+                frames.push((place * 256, 0, k * 1500 + place % 4));
+            }
+        }
+        for (index, key) in plane_keys(&placed(&frames)).iter().enumerate() {
+            assert_eq!(*key, At((index % 3) as i32 * 1500), "frame {index}");
         }
         // Copies of a frame at a place are not planes.
         let copies = placed(&[(0, 0, 0), (0, 0, 0), (0, 0, 0)]);
