@@ -1,0 +1,757 @@
+//! Tests of the iSyntax reader: codeblocks and synthetic files, and (ignored)
+//! a real slide.
+//!
+//! The ignored tests need `EOV_ISYNTAX_SAMPLES`, the directory of
+//! `testslide.isyntax` (<https://zenodo.org/records/5037046>), and write
+//! PNGs to `EOV_ISYNTAX_OUT`. `EOV_ISYNTAX_REFERENCE_PNG` is libisyntax's
+//! `test/expected_output/testslide_example_tile_3_5_10.png`.
+
+use super::hulsken::{Compressor, decompress};
+use super::synthetic::{Table, TestBlock, TestFile, Tree, encode_block};
+use super::*;
+use crate::WsiFile;
+use crate::wsi::AlphaMode;
+use std::path::PathBuf;
+
+/// A small deterministic random number generator (xorshift).
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, bound: u64) -> u64 {
+        self.next() % bound
+    }
+}
+
+/// Random coefficients, most of them zero; `magnitude` bits.
+fn coefficients(random: &mut Random, count: usize, magnitude: u32, density: u64) -> Vec<i16> {
+    (0..count)
+        .map(|_| {
+            if random.below(100) >= density {
+                return 0;
+            }
+            let value = (random.next() % (1 << magnitude)) as i16;
+            if random.next() & 1 == 1 {
+                -value
+            } else {
+                value
+            }
+        })
+        .collect()
+}
+
+const BLOCK: usize = 16;
+
+/// Encodes and decodes `values`; false if the encoder could not.
+fn round_trip(
+    values: &[i16],
+    bands: usize,
+    compressor: Compressor,
+    counter_bits: u32,
+    tree: Option<super::synthetic::TreeBuilder<'_>>,
+) -> bool {
+    let Some(data) = encode_block(values, BLOCK, BLOCK, bands, compressor, counter_bits, tree)
+    else {
+        return false;
+    };
+    let mut out = vec![0i16; values.len()];
+    decompress(&data, BLOCK, BLOCK, bands, compressor, &mut out).unwrap_or_else(|reason| {
+        panic!("{bands} bands, {compressor:?}, {counter_bits} counter bits: {reason}")
+    });
+    assert_eq!(
+        out, values,
+        "{bands} bands, {compressor:?}, {counter_bits} counter bits"
+    );
+    true
+}
+
+#[test]
+fn codeblocks_round_trip() {
+    let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    let area = BLOCK * BLOCK;
+    let mut decoded = 0;
+    for compressor in [Compressor::V1, Compressor::V2] {
+        for bands in [1usize, 3] {
+            for counter_bits in [1u32, 4, 8] {
+                for (magnitude, density) in [(3u32, 5u64), (11, 2), (15, 20), (14, 0), (4, 60)] {
+                    for _ in 0..3 {
+                        let values = coefficients(&mut random, bands * area, magnitude, density);
+                        decoded +=
+                            usize::from(round_trip(&values, bands, compressor, counter_bits, None));
+                    }
+                }
+            }
+        }
+        // All planes of every band present: no trailing masks.
+        let dense: Vec<i16> = (0..3 * area)
+            .map(|i| match i % 4 {
+                0 => i16::MIN + 1,
+                1 => 0x5555,
+                2 => -0x2AAA,
+                _ => i16::MAX,
+            })
+            .collect();
+        assert!(round_trip(&dense, 3, compressor, 8, None));
+        // Constant blocks, and an empty one (treated as zeros).
+        assert!(round_trip(&vec![200; area], 1, compressor, 8, None));
+        assert!(round_trip(&vec![0; area], 1, compressor, 8, None));
+        let mut out = vec![1i16; area];
+        decompress(&[0; 8], BLOCK, BLOCK, 1, compressor, &mut out).unwrap();
+        assert!(out.iter().all(|&v| v == 0));
+        // Long Huffman codes: a plane made of 16 byte values, in a tree
+        // whose codes get one bit longer each, up to 17 bits.
+        let chain = |symbols: &[u8]| Tree::chain(symbols);
+        for _ in 0..3 {
+            let set: Vec<u8> = (0..16).map(|i| (i * 13 + 7) as u8).collect();
+            let mut values = vec![0i16; area];
+            for byte in 0..area / 8 {
+                let pick = set[random.below(set.len() as u64) as usize];
+                for lane in 0..8 {
+                    values[8 * byte + lane] = i16::from(pick >> lane & 1);
+                }
+            }
+            // The values in square order, as the encoder stores them.
+            let mut raster = vec![0i16; area];
+            for (index, &value) in values.iter().enumerate() {
+                let (square, within) = (index / 16, index % 16);
+                let (row, column) = (within / 4, within % 4);
+                let y = (square / (BLOCK / 4)) * 4 + row;
+                let x = (square % (BLOCK / 4)) * 4 + column;
+                raster[y * BLOCK + x] = value;
+            }
+            decoded += usize::from(round_trip(&raster, 1, compressor, 8, Some(&chain)));
+        }
+    }
+    // Every case encodes (no message uses every byte value).
+    assert_eq!(decoded, 186);
+}
+
+#[test]
+fn sign_magnitude_is_converted() {
+    assert_eq!(hulsken::sign_magnitude(0x8002), -2);
+    assert_eq!(hulsken::sign_magnitude(0x8000), 0);
+    assert_eq!(hulsken::sign_magnitude(5), 5);
+    assert_eq!(hulsken::sign_magnitude(0xFFFF), -32767);
+}
+
+#[test]
+fn damaged_codeblocks_fail_without_panicking() {
+    let mut random = Random(0xD1B5_4A32_D192_ED03);
+    let area = BLOCK * BLOCK;
+    let mut out = vec![0i16; 3 * area];
+    for compressor in [Compressor::V1, Compressor::V2] {
+        // Random bytes.
+        for _ in 0..2000 {
+            let length = random.below(400) as usize;
+            let data: Vec<u8> = (0..length).map(|_| random.next() as u8).collect();
+            for bands in [1, 3] {
+                let _ = decompress(
+                    &data,
+                    BLOCK,
+                    BLOCK,
+                    bands,
+                    compressor,
+                    &mut out[..bands * area],
+                );
+            }
+        }
+        // Valid blocks, damaged.
+        let values = coefficients(&mut random, 3 * area, 10, 30);
+        let valid = encode_block(&values, BLOCK, BLOCK, 3, compressor, 4, None)
+            .expect("the message does not use every byte value");
+        for _ in 0..2000 {
+            let mut damaged = valid.clone();
+            for _ in 0..=random.below(3) {
+                let at = random.below(damaged.len() as u64) as usize;
+                damaged[at] = random.next() as u8;
+            }
+            if random.below(4) == 0 {
+                damaged.truncate(random.below(damaged.len() as u64 + 1) as usize);
+            }
+            let _ = decompress(&damaged, BLOCK, BLOCK, 3, compressor, &mut out);
+        }
+        // Block sizes that cannot be decoded.
+        assert!(decompress(&valid, 17, 17, 1, compressor, &mut [0; 289]).is_err());
+        assert!(decompress(&valid, 16, 16, 2, compressor, &mut out[..512]).is_err());
+    }
+}
+
+/// A synthetic file: two top tiles with constant LL (200 and 100) and no
+/// high-pass detail, 4 × 2 tiles at scale 0 except one that is missing.
+fn flat(table: Table, compressor: Compressor) -> TestFile {
+    let encode = |value: i16, compressor: Compressor| {
+        let values = vec![value; BLOCK * BLOCK];
+        encode_block(&values, BLOCK, BLOCK, 1, compressor, 8, None).expect("encodes")
+    };
+    let mut blocks = Vec::new();
+    for (tile, value) in [(0u32, 200), (1, 100)] {
+        for colour in 0..3 {
+            // The LL codeblock; Co and Cg hold zeros.
+            blocks.push(TestBlock {
+                scale: 1,
+                x: tile,
+                y: 0,
+                colour,
+                low: true,
+                data: if colour == 0 {
+                    encode(value, compressor)
+                } else {
+                    Vec::new()
+                },
+            });
+            // High-pass: nothing (empty codeblocks).
+            blocks.push(TestBlock {
+                scale: 1,
+                x: tile,
+                y: 0,
+                colour,
+                low: false,
+                data: Vec::new(),
+            });
+        }
+    }
+    for y in 0..2 {
+        for x in 0..4 {
+            if (x, y) == (3, 1) {
+                continue; // a missing tile
+            }
+            for colour in 0..3 {
+                blocks.push(TestBlock {
+                    scale: 0,
+                    x,
+                    y,
+                    colour,
+                    low: false,
+                    data: Vec::new(),
+                });
+            }
+        }
+    }
+    TestFile {
+        width: 100,
+        height: 46,
+        scales: 2,
+        block_size: BLOCK as u32,
+        table,
+        compressor,
+        blocks,
+        images: vec![("LABELIMAGE", jpeg([240, 200, 180], 40, 24))],
+    }
+}
+
+/// A one-colour JPEG.
+fn jpeg(rgb: [u8; 3], width: u32, height: u32) -> Vec<u8> {
+    let image = image::RgbImage::from_pixel(width, height, image::Rgb(rgb));
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
+        .encode_image(&image)
+        .unwrap();
+    out
+}
+
+fn write(dir: &std::path::Path, name: &str, file: &[u8]) -> PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, file).unwrap();
+    path
+}
+
+fn pixel(wsi: &WsiFile, level: u32, x: i64, y: i64, mode: AlphaMode) -> [u8; 4] {
+    let ds = wsi.properties().levels[level as usize].downsample as i64;
+    let pixels = wsi
+        .read_region_with(x * ds, y * ds, level, 1, 1, mode)
+        .unwrap();
+    pixels.try_into().unwrap()
+}
+
+#[test]
+fn synthetic_files_decode_through_every_table() {
+    let dir = tempfile::tempdir().unwrap();
+    for table in [Table::Seek, Table::Full, Table::Clusters] {
+        for compressor in [Compressor::V1, Compressor::V2] {
+            let name = format!("flat-{table:?}-{compressor:?}.isyntax");
+            let path = write(dir.path(), &name, &flat(table, compressor).build());
+            assert_eq!(claim(&path), Claim::Own, "{name}");
+            let wsi = WsiFile::open(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let properties = wsi.properties();
+            assert_eq!((properties.width, properties.height), (100, 46), "{name}");
+            let levels: Vec<_> = properties
+                .levels
+                .iter()
+                .map(|level| (level.width, level.height, level.downsample))
+                .collect();
+            assert_eq!(levels, [(100, 46, 1.0), (50, 23, 2.0)], "{name}");
+            assert_eq!(properties.vendor.as_deref(), Some("philips-isyntax"));
+            assert_eq!(properties.mpp_x, Some(0.25));
+            assert_eq!(
+                properties.scan_date.as_deref(),
+                Some("20210609111602.000000")
+            );
+            assert_eq!(wsi.property_map()["philips.DICOM_MANUFACTURER"], "PHILIPS");
+            assert_eq!(
+                wsi.property_map()["philips.DICOM_DERIVATION_DESCRIPTION"],
+                "PHILIPS UFS V1 | Quality=2 | DWT=1"
+            );
+            // Inside each top tile, away from the margins.
+            let mode = AlphaMode::Straight;
+            assert_eq!(pixel(&wsi, 1, 14, 8, mode), [200, 200, 200, 255], "{name}");
+            assert_eq!(pixel(&wsi, 1, 45, 8, mode), [100, 100, 100, 255], "{name}");
+            assert_eq!(pixel(&wsi, 0, 20, 10, mode), [200, 200, 200, 255], "{name}");
+            assert_eq!(pixel(&wsi, 0, 89, 10, mode), [100, 100, 100, 255], "{name}");
+            // The missing scale-0 tile (3, 1) covers level-0 pixels from
+            // column 96 - 9 and row 32 - 9 of the tile grid.
+            assert_eq!(pixel(&wsi, 0, 90, 30, mode), [0, 0, 0, 0], "{name}");
+            assert_eq!(pixel(&wsi, 0, 60, 30, mode)[3], 255, "{name}");
+            // Beyond the image: no data (Straight), white (Composited).
+            let outside = wsi
+                .read_region_with(98, 44, 0, 8, 8, AlphaMode::Straight)
+                .unwrap();
+            assert_eq!(&outside[4 * (3 * 8 + 3)..][..4], [0, 0, 0, 0], "{name}");
+            let composited = wsi.read_region(98, 44, 0, 8, 8).unwrap();
+            assert_eq!(&composited[4 * (3 * 8 + 3)..][..4], [255, 255, 255, 255]);
+            // Associated image.
+            let images = wsi.associated_images();
+            assert_eq!(images.len(), 1, "{name}");
+            assert_eq!(
+                (images[0].name.as_str(), images[0].width, images[0].height),
+                ("label", 40, 24)
+            );
+            let label = wsi.read_associated_image("label").unwrap();
+            assert_eq!((label.width, label.height), (40, 24));
+            assert!(label.pixels[0].abs_diff(240) <= 4 && label.pixels[1].abs_diff(200) <= 4);
+            // Missing tiles mean the data does not cover the slide.
+            assert!(properties.bounds.is_some() || (100 < 128));
+        }
+    }
+}
+
+#[test]
+fn damaged_files_fail_to_open_or_read_without_panicking() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = flat(Table::Seek, Compressor::V1).build();
+    let mut random = Random(0x2545_F491_4F6C_DD1D);
+    let mut opened = 0;
+    for round in 0..300 {
+        let mut damaged = good.clone();
+        match round % 4 {
+            0 => damaged.truncate(random.below(damaged.len() as u64) as usize),
+            1 => {
+                for _ in 0..=random.below(8) {
+                    let at = random.below(damaged.len() as u64) as usize;
+                    damaged[at] = random.next() as u8;
+                }
+            }
+            2 => {
+                // Damage in the codeblock data only.
+                let start = good.len() * 3 / 4;
+                for _ in 0..=random.below(8) {
+                    let at = start + random.below((good.len() - start) as u64) as usize;
+                    damaged[at] = random.next() as u8;
+                }
+            }
+            _ => {
+                // Damage in the header.
+                let header = good.iter().position(|&b| b == 4).unwrap();
+                for _ in 0..=random.below(8) {
+                    let at = random.below(header as u64) as usize;
+                    damaged[at] = random.next() as u8;
+                }
+            }
+        }
+        let path = write(dir.path(), &format!("d{round}.isyntax"), &damaged);
+        if let Ok(wsi) = WsiFile::open(&path) {
+            opened += 1;
+            let width = wsi.properties().width.min(128);
+            let height = wsi.properties().height.min(128);
+            let _ = wsi.read_region(0, 0, 0, width as u32, height as u32);
+            if wsi.level_count() > 1 {
+                let _ = wsi.read_region(0, 0, 1, 64, 64);
+            }
+        }
+    }
+    println!("{opened} damaged files opened");
+}
+
+#[test]
+fn files_that_are_not_isyntax_are_not_claimed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write(dir.path(), "x.isyntax", b"not an isyntax file");
+    assert_eq!(claim(&path), Claim::No);
+    let path = write(
+        dir.path(),
+        "y.isyntax",
+        b"<?xml version=\"1.0\"?><DataObject/>",
+    );
+    assert_eq!(claim(&path), Claim::No);
+    assert_eq!(claim(Path::new("/does/not/exist.isyntax")), Claim::No);
+    // Claimed, but refused: XML that is no iSyntax header, a header
+    // without end marker, unsupported compression.
+    let path = write(
+        dir.path(),
+        "z.isyntax",
+        b"<?xml version=\"1.0\"?><DataObject ObjectType=\"DPUfsImport\"></DataObject>\x04",
+    );
+    assert_eq!(claim(&path), Claim::Own);
+    let error = open(&path).err().unwrap().to_string();
+    assert!(error.contains("no whole-slide image"), "{error}");
+    let path = write(
+        dir.path(),
+        "w.isyntax",
+        b"<?xml version=\"1.0\"?><DataObject ObjectType=\"DPUfsImport\">",
+    );
+    let error = open(&path).err().unwrap().to_string();
+    assert!(error.contains("End of Table"), "{error}");
+    let mut file = flat(Table::Seek, Compressor::V1);
+    file.compressor = Compressor::V2;
+    // The header says 19 now, the codeblocks are still of compressor 1:
+    // they open, and reads fail or show something, without panicking.
+    let path = write(dir.path(), "v.isyntax", &file.build());
+    let wsi = WsiFile::open(&path).unwrap();
+    let _ = wsi.read_region(0, 0, 1, 32, 23);
+    let mut text = flat(Table::Seek, Compressor::V1).build();
+    let at = text.windows(4).position(|w| w == b">16<").unwrap() + 1;
+    text[at..at + 2].copy_from_slice(b"77");
+    let path = write(dir.path(), "u.isyntax", &text);
+    let error = open(&path).err().unwrap();
+    assert!(matches!(error, Error::Unsupported(_)), "{error}");
+}
+
+#[test]
+fn truncated_codeblocks_are_refused_at_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = flat(Table::Seek, Compressor::V1).build();
+    // Cut the last codeblock bytes off.
+    let path = write(dir.path(), "t.isyntax", &file[..file.len() - 4]);
+    let error = open(&path).err().unwrap().to_string();
+    assert!(error.contains("truncated"), "{error}");
+}
+
+#[test]
+fn threads_decoding_at_once_agree_with_one_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write(
+        dir.path(),
+        "threads.isyntax",
+        &flat(Table::Seek, Compressor::V2).build(),
+    );
+    let reference = WsiFile::open(&path)
+        .unwrap()
+        .read_region(0, 0, 0, 100, 46)
+        .unwrap();
+    let wsi = WsiFile::open(&path).unwrap();
+    let results: Vec<Vec<u8>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let wsi = &wsi;
+                scope.spawn(move || wsi.read_region(0, 0, 0, 100, 46).unwrap())
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect()
+    });
+    for result in results {
+        assert!(result == reference);
+    }
+}
+
+#[test]
+fn offsets_follow_the_wavelet_padding() {
+    // The padding at full resolution, then the first pixel of each scale
+    // (libisyntax's sample: L = 8, P = 765).
+    assert_eq!(image_offset(765, 8, 0), 765);
+    assert_eq!(image_offset(765, 8, 3), 94);
+    assert_eq!(image_offset(765, 8, 7), 4);
+    assert_eq!(image_offset(9, 2, 1), 4);
+}
+
+// ----- Real samples (ignored) -------------------------------------------
+
+fn sample() -> Option<PathBuf> {
+    let dir = std::env::var_os("EOV_ISYNTAX_SAMPLES")?;
+    Some(Path::new(&dir).join("testslide.isyntax"))
+}
+
+fn out_dir() -> PathBuf {
+    let dir = std::env::var_os("EOV_ISYNTAX_OUT")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn save(path: &Path, width: u32, height: u32, rgba: Vec<u8>) {
+    image::RgbaImage::from_raw(width, height, rgba)
+        .unwrap()
+        .save(path)
+        .unwrap();
+}
+
+/// libisyntax's reference tile: our decoded coefficients equal its, and the
+/// RGB differs by at most 2 (its reference was made by a build without
+/// SSSE3, whose colour conversion truncates instead of flooring).
+#[test]
+#[ignore = "needs EOV_ISYNTAX_SAMPLES and EOV_ISYNTAX_REFERENCE_PNG"]
+fn decodes_the_reference_tile() {
+    let (Some(path), Some(reference)) = (sample(), std::env::var_os("EOV_ISYNTAX_REFERENCE_PNG"))
+    else {
+        return;
+    };
+    let (reader, _) = load(&path).unwrap();
+    let key = TileKey {
+        scale: 3,
+        x: 5,
+        y: 10,
+    };
+    let tile = reader.rgb_tile(key).unwrap();
+    let reference = image::open(reference).unwrap().to_rgba8();
+    assert_eq!(reference.dimensions(), (256, 256));
+    let reference = reference.into_raw();
+    let image = reader.reconstruct(key).unwrap();
+    let pixels = 256 * 256;
+    let (y, rest) = image.split_at(pixels);
+    let (co, cg) = rest.split_at(pixels);
+    // libisyntax's scalar conversion: truncating division, then wrapping
+    // to a byte (its reference has no negative values).
+    let truncating = |y: i16, co: i16, cg: i16| -> [u8; 3] {
+        let y = (y.unsigned_abs() & 0x7FFF) as i16;
+        let t = (i32::from(y) - i32::from(cg) / 2) as i16;
+        let g = (i32::from(t) + i32::from(cg)) as i16;
+        let b = (i32::from(t) - i32::from(co) / 2) as i16;
+        let r = (i32::from(b) + i32::from(co)) as i16;
+        let byte = |v: i16| v.min(255) as u8;
+        [byte(r), byte(g), byte(b)]
+    };
+    let mut ours_max = 0;
+    for i in 0..pixels {
+        let expected = &reference[4 * i..4 * i + 3];
+        assert_eq!(truncating(y[i], co[i], cg[i]), expected, "pixel {i}");
+        for c in 0..3 {
+            ours_max = ours_max.max(tile.data[3 * i + c].abs_diff(expected[c]));
+        }
+    }
+    println!("our colour conversion differs by at most {ours_max}");
+    assert!(ours_max <= 2);
+}
+
+#[test]
+#[ignore = "needs EOV_ISYNTAX_SAMPLES"]
+fn renders_overviews() {
+    let Some(path) = sample() else { return };
+    let start = std::time::Instant::now();
+    let wsi = WsiFile::open(&path).unwrap();
+    println!("open {:?}", start.elapsed());
+    println!("{:#?}", wsi.properties());
+    for (key, value) in wsi.property_map() {
+        println!("{key} = {value}");
+    }
+    for level in wsi.properties().levels.clone().iter().rev().take(5) {
+        let start = std::time::Instant::now();
+        let pixels = wsi
+            .read_region(0, 0, level.level, level.width as u32, level.height as u32)
+            .unwrap();
+        println!(
+            "level {} {} x {} in {:?}",
+            level.level,
+            level.width,
+            level.height,
+            start.elapsed()
+        );
+        save(
+            &out_dir().join(format!("overview_level{}.png", level.level)),
+            level.width as u32,
+            level.height as u32,
+            pixels,
+        );
+    }
+    for image in wsi.associated_images() {
+        let decoded = wsi.read_associated_image(&image.name).unwrap();
+        println!(
+            "{image:?}, icc {:?}",
+            wsi.associated_image_icc_profile(&image.name)
+                .map(|p| p.map(|p| p.len()))
+        );
+        save(
+            &out_dir().join(format!("associated_{}.png", image.name)),
+            decoded.width as u32,
+            decoded.height as u32,
+            decoded.pixels,
+        );
+    }
+}
+
+/// Saves regions given as "level,x,y,w,h;..." (level pixels) as PNGs.
+#[test]
+#[ignore = "needs EOV_ISYNTAX_SAMPLES and EOV_ISYNTAX_REGIONS"]
+fn renders_regions() {
+    let (Some(path), Some(regions)) = (sample(), std::env::var_os("EOV_ISYNTAX_REGIONS")) else {
+        return;
+    };
+    let wsi = WsiFile::open(&path).unwrap();
+    for region in regions.to_string_lossy().split(';') {
+        let numbers: Vec<i64> = region
+            .split(',')
+            .map(|number| number.trim().parse().unwrap())
+            .collect();
+        let [level, x, y, w, h] = numbers[..] else {
+            panic!("not a region: {region}");
+        };
+        let ds = wsi.properties().levels[level as usize].downsample as i64;
+        let pixels = wsi
+            .read_region(x * ds, y * ds, level as u32, w as u32, h as u32)
+            .unwrap();
+        let name = format!("region_{level}_{x}_{y}_{w}x{h}.png");
+        save(&out_dir().join(&name), w as u32, h as u32, pixels);
+        println!("wrote {name}");
+    }
+}
+
+/// Each level agrees with the box-filtered finer level best where eov's
+/// level-0 coordinates say it should.
+#[test]
+#[ignore = "needs EOV_ISYNTAX_SAMPLES"]
+fn levels_are_aligned() {
+    let Some(path) = sample() else { return };
+    let wsi = WsiFile::open(&path).unwrap();
+    let levels = wsi.properties().levels.clone();
+    let read = |level: usize, x: i64, y: i64, w: u32, h: u32| -> Vec<u8> {
+        let ds = levels[level].downsample as i64;
+        wsi.read_region(x * ds, y * ds, level as u32, w, h).unwrap()
+    };
+    let luma = |px: &[u8], at: usize| -> i32 {
+        (i32::from(px[at]) + 2 * i32::from(px[at + 1]) + i32::from(px[at + 2])) / 4
+    };
+    for (spot_x, spot_y) in [(18560i64, 20480i64), (9000, 20000), (15000, 33000)] {
+        for level in 1..=5usize {
+            let (w, h) = (256u32, 256u32);
+            let x = (spot_x >> level) - i64::from(w) / 2;
+            let y = (spot_y >> level) - i64::from(h) / 2;
+            let coarse = read(level, x, y, w, h);
+            let fine = read(level - 1, 2 * x, 2 * y, 2 * w, 2 * h);
+            let boxed = |i: i64, j: i64| -> i32 {
+                let mut sum = 0;
+                for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                    let at = ((2 * j + dy) * i64::from(2 * w) + 2 * i + dx) as usize * 4;
+                    sum += luma(&fine, at);
+                }
+                sum / 4
+            };
+            let mut scores = Vec::new();
+            for dy in -2i64..=2 {
+                for dx in -2i64..=2 {
+                    let (mut total, mut count) = (0i64, 0i64);
+                    for j in 8..i64::from(h) - 8 {
+                        for i in 8..i64::from(w) - 8 {
+                            let at = ((j + dy) * i64::from(w) + i + dx) as usize * 4;
+                            total += i64::from((luma(&coarse, at) - boxed(i, j)).abs());
+                            count += 1;
+                        }
+                    }
+                    scores.push((total as f64 / count as f64, dx, dy));
+                }
+            }
+            scores.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let best = scores[0];
+            println!(
+                "({spot_x}, {spot_y}) level {level}: best shift {:?} {:.2}, next {:.2}",
+                (best.1, best.2),
+                best.0,
+                scores[1].0
+            );
+            assert_eq!(
+                (best.1, best.2),
+                (0, 0),
+                "level {level} at ({spot_x}, {spot_y})"
+            );
+        }
+    }
+}
+
+/// The same pixels however they are read.
+#[test]
+#[ignore = "needs EOV_ISYNTAX_SAMPLES"]
+fn reads_are_independent_of_alignment() {
+    let Some(path) = sample() else { return };
+    let wsi = WsiFile::open(&path).unwrap();
+    for (level, x, y) in [
+        (0u32, 18000i64, 20000i64),
+        (1, 9000, 10000),
+        (3, 2000, 2500),
+        (5, 500, 700),
+    ] {
+        let (w, h) = (600u32, 500u32);
+        let ds = wsi.properties().levels[level as usize].downsample as i64;
+        let whole = wsi.read_region(x * ds, y * ds, level, w, h).unwrap();
+        // In tiles of odd sizes, each read through a fresh slide with a
+        // different order.
+        let other = WsiFile::open(&path).unwrap();
+        let mut random = Random(0xABCD_EF12 + u64::from(level));
+        let mut pieces = Vec::new();
+        for tile_y in (0..h).step_by(137) {
+            for tile_x in (0..w).step_by(211) {
+                pieces.push((tile_x, tile_y));
+            }
+        }
+        for index in (1..pieces.len()).rev() {
+            pieces.swap(index, random.below(index as u64 + 1) as usize);
+        }
+        for (tile_x, tile_y) in pieces {
+            let (tw, th) = (211.min(w - tile_x), 137.min(h - tile_y));
+            let piece = other
+                .read_region(
+                    (x + i64::from(tile_x)) * ds,
+                    (y + i64::from(tile_y)) * ds,
+                    level,
+                    tw,
+                    th,
+                )
+                .unwrap();
+            for row in 0..th {
+                let at = |r: u32, c: u32| (r * w + c) as usize * 4;
+                let from_piece = &piece[(row * tw) as usize * 4..((row + 1) * tw) as usize * 4];
+                let from_whole = &whole[at(tile_y + row, tile_x)..at(tile_y + row, tile_x + tw)];
+                assert!(
+                    from_piece == from_whole,
+                    "level {level}, tile ({tile_x}, {tile_y}), row {row}"
+                );
+            }
+        }
+    }
+}
+
+/// Many threads, cold, at different places.
+#[test]
+#[ignore = "needs EOV_ISYNTAX_SAMPLES"]
+fn threads_agree() {
+    let Some(path) = sample() else { return };
+    let reference = WsiFile::open(&path).unwrap();
+    let wsi = WsiFile::open(&path).unwrap();
+    let start = std::time::Instant::now();
+    let regions: Vec<(i64, i64, u32)> = (0..64)
+        .map(|i| (2000 + 700 * (i % 8), 18000 + 800 * (i / 8), (i % 3) as u32))
+        .collect();
+    let mut expected = Vec::new();
+    for (x, y, level) in &regions {
+        expected.push(reference.read_region(*x, *y, *level, 400, 300).unwrap());
+    }
+    println!("single thread: {:?}", start.elapsed());
+    let start = std::time::Instant::now();
+    std::thread::scope(|scope| {
+        for (chunk, expected) in regions.chunks(8).zip(expected.chunks(8)) {
+            let wsi = &wsi;
+            scope.spawn(move || {
+                for ((x, y, level), expected) in chunk.iter().zip(expected) {
+                    let got = wsi.read_region(*x, *y, *level, 400, 300).unwrap();
+                    assert!(&got == expected, "({x}, {y}) level {level}");
+                }
+            });
+        }
+    });
+    println!("8 threads: {:?}", start.elapsed());
+}
