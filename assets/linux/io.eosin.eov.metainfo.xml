@@ -104,6 +104,7 @@
     <binary>eov</binary>
   </provides>
   <releases>
+    <release version="1.1.2" date="2026-12-10" />
     <release version="1.1.1" date="2026-11-28" />
     <release version="1.1.0" date="2026-11-26" />
     <release version="1.0.0" date="2026-11-23" />

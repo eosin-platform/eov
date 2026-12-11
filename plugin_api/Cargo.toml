@@ -1,6 +1,6 @@
 [package]
 name = "eov-plugin-api"
-version = "1.1.1"
+version = "1.1.2"
 edition = "2024"
 description = "The plugin API and SDK for eov, the whole-slide image viewer"
 license = "MIT OR Apache-2.0 OR GPL-3.0-only"
