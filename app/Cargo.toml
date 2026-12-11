@@ -141,7 +141,7 @@ percent-encoding = "2"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 # TLS roots for the updater: Mozilla's bundle plus the OS certificate store
 # (enterprise TLS inspection), see update/transport.rs.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
 webpki-roots = "1"
 rustls-native-certs = "0.8"
 # Reads the Windows portable update archive, which Compress-Archive writes

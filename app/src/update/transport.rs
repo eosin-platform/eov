@@ -142,11 +142,13 @@ fn tls_config() -> rustls::ClientConfig {
     }
     let (added, ignored) = roots.add_parsable_certificates(native.certs);
     tracing::debug!("Trusting {added} OS certificate(s) ({ignored} unparsable)");
-    rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .expect("ring supports the default TLS versions")
-        .with_root_certificates(roots)
-        .with_no_client_auth()
+    rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("ring supports the default TLS versions")
+    .with_root_certificates(roots)
+    .with_no_client_auth()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
