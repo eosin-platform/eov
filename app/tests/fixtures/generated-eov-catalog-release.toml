@@ -40,11 +40,6 @@ version = "1.0.1"
 sha256 = "5f300fb10239e1494be81b7f2b4b2162f1162f356ba6ffa2687baaab07ae824f"
 url = "https://github.com/eosin-platform/eov/releases/download/v1.0.1/eov-v1.0.1-macos-arm64.zip"
 
-[platform.macos.x86_64]
-version = "1.0.1"
-sha256 = "100d6c7846074fd38ef7043323b2521872f8f9f22cfa2d180095cb7f5351e25e"
-url = "https://github.com/eosin-platform/eov/releases/download/v1.0.1/eov-v1.0.1-macos-x86_64.zip"
-
 # =================================================================
 # Plugins section
 # =================================================================

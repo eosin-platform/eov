@@ -81,7 +81,9 @@ def asset_digest(asset: dict[str, object]) -> str:
 
 def release_cask_values(
     repository: str, release: dict[str, object], version: str
-) -> tuple[str, str, str, str]:
+) -> tuple[str, str, str | None, str | None]:
+    """The cask values of a release; Intel ones are ``None`` from 1.1.2 on,
+    which has no Intel bundle (eosin-platform/eov#15)."""
     assets = release.get("assets")
     if not isinstance(assets, list):
         raise ReleaseError("release has no valid assets list")
@@ -103,11 +105,10 @@ def release_cask_values(
         if url != expected_url:
             raise ReleaseError(f"historical asset {name!r} has an unexpected URL")
         discovered[expected[name]] = (asset_digest(raw_asset), url)
-    missing = sorted(set(expected.values()) - discovered.keys())
-    if missing:
-        raise ReleaseError(f"missing historical macOS assets: {', '.join(missing)}")
+    if "arm64" not in discovered:
+        raise ReleaseError("missing historical macOS assets: arm64")
     arm_sha, arm_url = discovered["arm64"]
-    intel_sha, intel_url = discovered["x86_64"]
+    intel_sha, intel_url = discovered.get("x86_64", (None, None))
     return arm_sha, arm_url, intel_sha, intel_url
 
 

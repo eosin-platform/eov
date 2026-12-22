@@ -94,6 +94,12 @@ RUST_TARGET=aarch64-apple-darwin ./packaging/macos/build.sh
 RUST_TARGET=x86_64-apple-darwin ./packaging/macos/build.sh
 ```
 
+Releases ship only the `aarch64-apple-darwin` bundle since 1.1.2: Homebrew no
+longer builds the dependencies on GitHub's Intel macOS runners, which GitHub
+retires in 2027 ([#15](https://github.com/eosin-platform/eov/issues/15)). The
+`x86_64-apple-darwin` build still works on an Intel Mac with Homebrew, but it
+is not tested or released.
+
 Useful environment overrides:
 
 - `VERSION`, `RUST_TARGET`, `ARCH_LABEL`, `ARCHIVE_BASENAME`, `DIST_DIR`

@@ -800,6 +800,88 @@ Exact: brew install --cask eov@0.4.4
             self.assertIn(path, CASK_ZAP_PATHS)
             self.assertIn(f'"{path}",', content)
 
+    def test_eov_releases_have_no_intel_macos_bundle(self) -> None:
+        sections = {spec.section for spec in artifact_specs("eov", None, "1.1.2")}
+        self.assertIn("platform.macos.arm64", sections)
+        self.assertNotIn("platform.macos.x86_64", sections)
+        # The plugins still publish Intel macOS builds (for `cargo install eov`).
+        for plugin in PLUGIN_METADATA:
+            self.assertIn(
+                "platform.macos.x86_64",
+                {spec.section for spec in artifact_specs("plugin", plugin, "1.1.2")},
+            )
+
+    def test_intel_cask_template_is_unchanged(self) -> None:
+        # Historical casks are immutable, so the two-architecture template
+        # must keep producing exactly what the tap holds for 1.1.1 and older.
+        content = cask_content(
+            "eov@1.1.1", "1.1.1", "a" * 64, "https://a", "b" * 64, "https://b", "tahoe"
+        )
+        self.assertTrue(
+            content.startswith(
+                'cask "eov@1.1.1" do\n    version "1.1.1"\n\n    on_arm do\n'
+                '        sha256 "' + "a" * 64 + '"\n\n        url "https://a"\n    end\n'
+                '    on_intel do\n        sha256 "' + "b" * 64 + '"\n\n'
+                '        url "https://b"\n    end\n\n    name "eov"\n'
+            ),
+            content,
+        )
+        self.assertIn(
+            '    homepage "https://eov.sh/"\n\n    depends_on macos: :tahoe\n\n'
+            '    app "eov.app"\n',
+            content,
+        )
+        self.assertNotIn("depends_on arch", content)
+        with self.assertRaisesRegex(ReleaseError, "go together"):
+            cask_content("eov", "1.1.1", "a" * 64, "https://a", "b" * 64, None, "tahoe")
+
+    def test_casks_without_an_intel_bundle_are_arm64_only(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            version = "1.1.2"
+            _, manifest = self.make_eov_manifest(root, version)
+            arm_zip = root / "release-files" / f"eov-v{version}-macos-arm64.zip"
+            write_app_archive(arm_zip, "26.0")
+            info_plist = root / "Info.plist"
+            info_plist.write_bytes(plistlib.dumps({"LSMinimumSystemVersion": "11.0"}))
+            tap = root / "tap"
+            common = ["--version", version, "--manifest", str(manifest), "--tap-root", str(tap)]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    main(
+                        ["generate-cask", *common, "--info-plist", str(info_plist),
+                         "--app-archive", str(arm_zip)]
+                    ),
+                    0,
+                )
+                self.assertEqual(main(["validate-casks", *common]), 0)
+            arm_url = (
+                f"https://github.com/{EOV_REPOSITORY}/releases/download/"
+                f"v{version}/eov-v{version}-macos-arm64.zip"
+            )
+            latest = tap / "Casks" / "eov.rb"
+            for path in (latest, tap / "Casks" / f"eov@{version}.rb"):
+                content = path.read_text(encoding="utf-8")
+                self.assertNotIn("on_intel", content)
+                self.assertNotIn("on_arm", content)
+                self.assertNotIn("x86_64", content)
+                self.assertIn(f'\n    url "{arm_url}"\n', content)
+                self.assertIn(
+                    "\n    depends_on arch: :arm64\n    depends_on macos: :tahoe\n",
+                    content,
+                )
+            # validate-casks catches a tampered arm64-only cask.
+            original = latest.read_text(encoding="utf-8")
+            for old, new in (
+                ("    depends_on arch: :arm64\n", ""),
+                (arm_url, arm_url.replace("arm64.zip", "x86_64.zip")),
+                ('    sha256 "', '    sha256 "0'),
+            ):
+                with self.subTest(old=old):
+                    latest.write_text(original.replace(old, new, 1), encoding="utf-8")
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        self.assertEqual(main(["validate-casks", *common]), 1)
+
     def test_cask_macos_requirement_comes_from_the_shipped_bundles(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

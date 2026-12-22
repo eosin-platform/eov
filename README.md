@@ -42,7 +42,7 @@ eov aims to make whole-slide image viewing accessible to researchers, educators 
 <!-- release-install-links:start -->
 Windows, macOS, and Linux are supported. Prebuilt binaries can be downloaded from the [Release page](https://github.com/eosin-platform/eov/releases/tag/v1.1.1).
 
-Both x86_64 and arm64 builds for all supported platforms are available. Make you sure you select the right architecture!
+x86_64 and arm64 builds are available for every supported platform except Intel Macs (see [Intel Macs](#intel-macs)). Make sure you select the right architecture!
 
 ### Cargo
 If you have the Rust toolchain installed, the application is available on all platforms through Cargo:
@@ -74,9 +74,11 @@ brew install --cask eov@1.1.1
 `brew uninstall --zap --cask eov` also removes eov's settings, plugins and caches (`~/.eov`, `~/Library/Application Support/eov`, `~/Library/Caches/eov`).
 
 #### Manual Installation (macOS)
-A standalone `.app` file is available containing all dependencies. For Intel-based Macs, download the release with `x86` in the name. Apple M-series machines require the `arm64` bundle (the bundle declares the oldest macOS it runs on; macOS and Homebrew enforce it):
+A standalone `.app` file containing all dependencies is available for Apple Silicon (the bundle declares the oldest macOS it runs on; macOS and Homebrew enforce it):
 - [Apple Silicon (M-series)](https://github.com/eosin-platform/eov/releases/download/v1.1.1/eov-v1.1.1-macos-arm64.zip) (all Macs released since June 2023)
-- [Intel (x86_64) Mac](https://github.com/eosin-platform/eov/releases/download/v1.1.1/eov-v1.1.1-macos-x86_64.zip) (All Macs released prior to 2020 and some through 2023)
+
+#### Intel Macs
+We're sorry: starting with 1.1.2 there is no prebuilt eov for Intel Macs, and the Homebrew cask installs only on Apple Silicon. Homebrew has deprecated Intel macOS and no longer builds eov's dependencies on GitHub's Intel Mac runners, and GitHub plans to retire those runners entirely in 2027 ([#15](https://github.com/eosin-platform/eov/issues/15)). Intel Macs are still supported through Cargo: install the [Rust toolchain](https://rust-lang.org/tools/install/) and OpenSlide (`brew install openslide`, see [Building](#building)), then run `cargo install eov`. eov 1.1.1, the last release with an Intel build, stays available on the [Releases page](https://github.com/eosin-platform/eov/releases), and Homebrew users on Intel can switch to its pinned `eov@1.1.1` cask.
 
 ### Windows
 A zip file containing a portable Windows build is available:

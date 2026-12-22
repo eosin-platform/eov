@@ -607,8 +607,7 @@ jobs:
             --manifest release-files/release.toml \
             --tap-root homebrew-tap \
             --info-plist eov-source/assets/macos/Info.plist \
-            --app-archive "release-files/eov-v${VERSION}-macos-arm64.zip" \
-            --app-archive "release-files/eov-v${VERSION}-macos-x86_64.zip"
+            --app-archive "release-files/eov-v${VERSION}-macos-arm64.zip"
           python3 eov-source/scripts/release.py validate-casks \
             --version "$VERSION" \
             --manifest release-files/release.toml \

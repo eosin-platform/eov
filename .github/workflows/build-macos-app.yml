@@ -60,6 +60,11 @@ jobs:
     #   runner           – GitHub-hosted runner label
     #   rust_target      – Rust target triple
     #   arch_label       – human-readable arch for artifact naming
+    #
+    # Apple silicon only since 1.1.2: Homebrew, which provides the bundle's
+    # dependencies, no longer builds them on GitHub's Intel macOS runners
+    # (Tier 3), and GitHub retires those runners in 2027
+    # (eosin-platform/eov#15). Intel Macs install eov with `cargo install eov`.
     # ---------------------------------------------------------------
     strategy:
       fail-fast: false
@@ -69,11 +74,6 @@ jobs:
             runner: macos-latest
             rust_target: aarch64-apple-darwin
             arch_label: arm64
-
-          - arch: x86_64
-            runner: macos-15-intel
-            rust_target: x86_64-apple-darwin
-            arch_label: x86_64
 
     steps:
       - name: Check out repository

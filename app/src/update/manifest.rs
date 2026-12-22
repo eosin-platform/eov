@@ -1020,7 +1020,9 @@ mod tests {
         )
         .unwrap();
         assert!(eov.declares_signature());
-        assert_eq!(eov.artifacts.len(), 8);
+        // No Intel macOS bundle since 1.1.2 (eosin-platform/eov#15).
+        assert_eq!(eov.artifacts.len(), 7);
+        assert!(!eov.artifacts.contains_key("platform.macos.x86_64"));
         let gamepad = &eov.plugins["gamepad"];
         assert_eq!(gamepad.tag(), "v1.0.1");
         assert_eq!(gamepad.environment.as_deref(), plugin.environment());

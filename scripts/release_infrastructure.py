@@ -69,7 +69,10 @@ EOV_ARTIFACTS = (
         "platform.linux.flatpak.x86_64", "eov-v{version}-linux-x86_64.flatpak"
     ),
     ArtifactSpec("platform.macos.arm64", "eov-v{version}-macos-arm64.zip"),
-    ArtifactSpec("platform.macos.x86_64", "eov-v{version}-macos-x86_64.zip"),
+    # No Intel macOS bundle since 1.1.2: Homebrew no longer builds eov's
+    # dependencies on GitHub's Intel macOS runners (eosin-platform/eov#15).
+    # Intel Macs install eov with `cargo install eov`; the official plugins
+    # still publish Intel macOS builds for them.
 )
 
 PLUGIN_ARTIFACTS = {
@@ -1639,14 +1642,30 @@ def cask_content(
     version: str,
     arm64_sha256: str,
     arm64_url: str,
-    x86_64_sha256: str,
-    x86_64_url: str,
+    x86_64_sha256: str | None,
+    x86_64_url: str | None,
     macos_symbol: str,
 ) -> str:
-    zap_lines = "\n".join(f"        {json.dumps(path)}," for path in CASK_ZAP_PATHS)
-    return f"""cask "{token}" do
-    version "{version}"
+    """A cask for one release.
 
+    Releases with an Intel bundle (1.1.1 and older) get ``on_arm`` and
+    ``on_intel`` blocks; later releases are Apple-silicon only
+    (``depends_on arch: :arm64``).
+    """
+
+    if (x86_64_sha256 is None) != (x86_64_url is None):
+        raise ReleaseError("the macOS Intel SHA-256 and URL go together")
+    zap_lines = "\n".join(f"        {json.dumps(path)}," for path in CASK_ZAP_PATHS)
+    if x86_64_sha256 is None:
+        artifacts = f"""    sha256 "{arm64_sha256}"
+
+    url "{arm64_url}"
+"""
+        depends_on = f"""    depends_on arch: :arm64
+    depends_on macos: :{macos_symbol}
+"""
+    else:
+        artifacts = f"""
     on_arm do
         sha256 "{arm64_sha256}"
 
@@ -1657,13 +1676,17 @@ def cask_content(
 
         url "{x86_64_url}"
     end
-
+"""
+        depends_on = f"""    depends_on macos: :{macos_symbol}
+"""
+    return f"""cask "{token}" do
+    version "{version}"
+{artifacts}
     name "eov"
     desc "Lightweight, cross-platform Whole Slide Image (WSI) viewer for digital pathology"
     homepage "https://eov.sh/"
 
-    depends_on macos: :{macos_symbol}
-
+{depends_on}
     app "eov.app"
     binary "#{{appdir}}/eov.app/Contents/MacOS/eov"
 
@@ -1679,23 +1702,34 @@ end
 """
 
 
-def cask_values(data: dict[str, object], version: str) -> tuple[str, str, str, str]:
+def cask_values(
+    data: dict[str, object], version: str
+) -> tuple[str, str, str | None, str | None]:
+    """The cask's (arm64 SHA-256, arm64 URL, Intel SHA-256, Intel URL).
+
+    The Intel values are ``None`` when the manifest has no Intel bundle,
+    as for every release since 1.1.2.
+    """
+
     arm = nested_table(data, "platform.macos.arm64")
-    intel = nested_table(data, "platform.macos.x86_64")
     arm_sha = arm.get("sha256")
-    intel_sha = intel.get("sha256")
     arm_url = arm.get("url")
-    intel_url = intel.get("url")
-    if not all(
-        isinstance(value, str) for value in (arm_sha, intel_sha, arm_url, intel_url)
-    ):
+    if not isinstance(arm_sha, str) or not isinstance(arm_url, str):
         raise ReleaseError("manifest is missing macOS cask values")
     validate_sha256(arm_sha, "macOS ARM SHA-256")
-    validate_sha256(intel_sha, "macOS Intel SHA-256")
     expected_arm = f"eov-v{version}-macos-arm64.zip"
-    expected_intel = f"eov-v{version}-macos-x86_64.zip"
     if urllib.parse.urlparse(arm_url).path.rsplit("/", 1)[-1] != expected_arm:
         raise ReleaseError("macOS ARM cask URL has the wrong filename")
+    try:
+        intel = nested_table(data, "platform.macos.x86_64")
+    except ReleaseError:
+        return arm_sha, arm_url, None, None
+    intel_sha = intel.get("sha256")
+    intel_url = intel.get("url")
+    if not isinstance(intel_sha, str) or not isinstance(intel_url, str):
+        raise ReleaseError("manifest is missing macOS cask values")
+    validate_sha256(intel_sha, "macOS Intel SHA-256")
+    expected_intel = f"eov-v{version}-macos-x86_64.zip"
     if urllib.parse.urlparse(intel_url).path.rsplit("/", 1)[-1] != expected_intel:
         raise ReleaseError("macOS Intel cask URL has the wrong filename")
     return arm_sha, arm_url, intel_sha, intel_url
@@ -1749,11 +1783,22 @@ def command_cask(args: argparse.Namespace) -> None:
     )
 
 
+def _check_cask_artifact(
+    path: Path, block: str, architecture: str, expected_sha: str, expected_url: str
+) -> None:
+    sha_match = re.search(r'^\s+sha256 "([^"]+)"$', block, re.MULTILINE)
+    url_match = re.search(r'^\s+url "([^"]+)"$', block, re.MULTILINE)
+    if sha_match is None or sha_match.group(1) != expected_sha:
+        raise ReleaseError(f"{path} has the wrong {architecture} SHA-256")
+    if url_match is None or url_match.group(1) != expected_url:
+        raise ReleaseError(f"{path} has the wrong {architecture} URL")
+
+
 def validate_cask_file(
     path: Path,
     expected_token: str,
     expected_version: str,
-    expected_values: tuple[str, str, str, str],
+    expected_values: tuple[str, str, str | None, str | None],
 ) -> None:
     try:
         content = path.read_text(encoding="utf-8")
@@ -1766,6 +1811,18 @@ def validate_cask_file(
     if version_match is None or version_match.group(1) != expected_version:
         raise ReleaseError(f"{path} has the wrong cask version")
     arm_sha, arm_url, intel_sha, intel_url = expected_values
+    if intel_sha is None or intel_url is None:
+        # Apple silicon only: top-level sha256 and url, no per-architecture
+        # blocks, and Homebrew refuses the cask on Intel Macs.
+        if re.search(r"^    on_(?:arm|intel) do$", content, re.MULTILINE):
+            raise ReleaseError(f"{path} has per-architecture blocks, expected arm64 only")
+        if re.search(r"^    depends_on arch: :arm64$", content, re.MULTILINE) is None:
+            raise ReleaseError(f"{path} does not depend on arch arm64")
+        top_level = "\n".join(
+            line for line in content.splitlines() if re.match(r"^    \S", line)
+        )
+        _check_cask_artifact(path, top_level, "arm", arm_sha, arm_url)
+        return
     for architecture, expected_sha, expected_url in (
         ("arm", arm_sha, arm_url),
         ("intel", intel_sha, intel_url),
@@ -1777,13 +1834,9 @@ def validate_cask_file(
         )
         if block_match is None:
             raise ReleaseError(f"{path} has no on_{architecture} block")
-        block = block_match.group("block")
-        sha_match = re.search(r'^        sha256 "([^"]+)"$', block, re.MULTILINE)
-        url_match = re.search(r'^        url "([^"]+)"$', block, re.MULTILINE)
-        if sha_match is None or sha_match.group(1) != expected_sha:
-            raise ReleaseError(f"{path} has the wrong {architecture} SHA-256")
-        if url_match is None or url_match.group(1) != expected_url:
-            raise ReleaseError(f"{path} has the wrong {architecture} URL")
+        _check_cask_artifact(
+            path, block_match.group("block"), architecture, expected_sha, expected_url
+        )
 
 
 def command_validate_casks(args: argparse.Namespace) -> None:
@@ -1842,7 +1895,6 @@ def transform_readme(text: str, version: str, data: dict[str, object]) -> str:
         "platform.windows.x86_64",
         "platform.windows.arm64",
         "platform.macos.arm64",
-        "platform.macos.x86_64",
         "platform.linux.appimage.x86_64",
         "platform.linux.appimage.arm64",
         "platform.linux.flatpak.x86_64",
@@ -1882,7 +1934,6 @@ def validate_readme_text(text: str, version: str, data: dict[str, object]) -> No
         "platform.windows.x86_64",
         "platform.windows.arm64",
         "platform.macos.arm64",
-        "platform.macos.x86_64",
         "platform.linux.appimage.x86_64",
         "platform.linux.appimage.arm64",
         "platform.linux.flatpak.x86_64",
