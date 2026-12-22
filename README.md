@@ -40,7 +40,7 @@ eov aims to make whole-slide image viewing accessible to researchers, educators 
 ## Installation
 
 <!-- release-install-links:start -->
-Windows, macOS, and Linux are supported. Prebuilt binaries can be downloaded from the [Release page](https://github.com/eosin-platform/eov/releases/tag/v1.1.1).
+Windows, macOS, and Linux are supported. Prebuilt binaries can be downloaded from the [Release page](https://github.com/eosin-platform/eov/releases/tag/v1.1.2).
 
 x86_64 and arm64 builds are available for every supported platform except Intel Macs (see [Intel Macs](#intel-macs)). Make sure you select the right architecture!
 
@@ -68,22 +68,22 @@ brew install --cask eov
 
 The `eov` cask tracks the latest stable release. Versioned casks remain pinned to an immutable release:
 ```bash
-brew install --cask eov@1.1.1
+brew install --cask eov@1.1.2
 ```
 
 `brew uninstall --zap --cask eov` also removes eov's settings, plugins and caches (`~/.eov`, `~/Library/Application Support/eov`, `~/Library/Caches/eov`).
 
 #### Manual Installation (macOS)
 A standalone `.app` file containing all dependencies is available for Apple Silicon (the bundle declares the oldest macOS it runs on; macOS and Homebrew enforce it):
-- [Apple Silicon (M-series)](https://github.com/eosin-platform/eov/releases/download/v1.1.1/eov-v1.1.1-macos-arm64.zip) (all Macs released since June 2023)
+- [Apple Silicon (M-series)](https://github.com/eosin-platform/eov/releases/download/v1.1.2/eov-v1.1.2-macos-arm64.zip) (all Macs released since June 2023)
 
 #### Intel Macs
 We're sorry: starting with 1.1.2 there is no prebuilt eov for Intel Macs, and the Homebrew cask installs only on Apple Silicon. Homebrew has deprecated Intel macOS and no longer builds eov's dependencies on GitHub's Intel Mac runners, and GitHub plans to retire those runners entirely in 2027 ([#15](https://github.com/eosin-platform/eov/issues/15)). Intel Macs are still supported through Cargo: install the [Rust toolchain](https://rust-lang.org/tools/install/) and OpenSlide (`brew install openslide`, see [Building](#building)), then run `cargo install eov`. eov 1.1.1, the last release with an Intel build, stays available on the [Releases page](https://github.com/eosin-platform/eov/releases), and Homebrew users on Intel can switch to its pinned `eov@1.1.1` cask.
 
 ### Windows
 A zip file containing a portable Windows build is available:
-- [x86_64](https://github.com/eosin-platform/eov/releases/download/v1.1.1/eov-v1.1.1-windows-x86_64.zip) (most Windows machines)
-- [arm64](https://github.com/eosin-platform/eov/releases/download/v1.1.1/eov-v1.1.1-windows-arm64.zip) (rarer)
+- [x86_64](https://github.com/eosin-platform/eov/releases/download/v1.1.2/eov-v1.1.2-windows-x86_64.zip) (most Windows machines)
+- [arm64](https://github.com/eosin-platform/eov/releases/download/v1.1.2/eov-v1.1.2-windows-arm64.zip) (rarer)
 
 Extract the zip; it contains a single `eov` folder. Keep that folder dedicated to eov (the self-updater replaces it as a whole and refuses to run if it contains unrelated files), then run `eov.exe` inside it. Only the portable version is available; no Windows installer is planned. Unless the release is code-signed, you'll get a security alert when attempting to open it. This alert can be safely bypassed through the "Run anyway" button. You will be hassled by this dialog every time you download a new version.
 
@@ -94,8 +94,8 @@ To have Explorer offer eov for slide files ("Open with", double-click) and open 
 ### Linux
 There are two methods of installation.
 
-- AppImage: [x86_64](https://github.com/eosin-platform/eov/releases/download/v1.1.1/eov-v1.1.1-linux-x86_64.AppImage) | [arm64](https://github.com/eosin-platform/eov/releases/download/v1.1.1/eov-v1.1.1-linux-arm64.AppImage)
-- Flatpak: [x86_64](https://github.com/eosin-platform/eov/releases/download/v1.1.1/eov-v1.1.1-linux-x86_64.flatpak) | [arm64](https://github.com/eosin-platform/eov/releases/download/v1.1.1/eov-v1.1.1-linux-arm64.flatpak)
+- AppImage: [x86_64](https://github.com/eosin-platform/eov/releases/download/v1.1.2/eov-v1.1.2-linux-x86_64.AppImage) | [arm64](https://github.com/eosin-platform/eov/releases/download/v1.1.2/eov-v1.1.2-linux-arm64.AppImage)
+- Flatpak: [x86_64](https://github.com/eosin-platform/eov/releases/download/v1.1.2/eov-v1.1.2-linux-x86_64.flatpak) | [arm64](https://github.com/eosin-platform/eov/releases/download/v1.1.2/eov-v1.1.2-linux-arm64.flatpak)
 
 The AppImage runs on any distribution with glibc 2.28 or newer (RHEL/Rocky/AlmaLinux 8 and later, Debian 10 and later, Ubuntu 18.10 and later). The Flatpak is installed with `flatpak install --user <file>.flatpak` (or `--system`); it can read slides in your home directory and, read-only, on drives under `/media`, `/run/media` and `/mnt`. See [packaging/flatpak](packaging/flatpak/README.md) to grant access to other locations or, on Flatpak older than 1.15.6, to game controllers.
 
@@ -103,7 +103,7 @@ The AppImage is directly executable:
 
 ```bash
 # Download the binary
-curl -L -o eov https://github.com/eosin-platform/eov/releases/download/v1.1.1/eov-v1.1.1-linux-x86_64.AppImage
+curl -L -o eov https://github.com/eosin-platform/eov/releases/download/v1.1.2/eov-v1.1.2-linux-x86_64.AppImage
 
 # Make it executable
 chmod +x ./eov
