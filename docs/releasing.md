@@ -1,8 +1,8 @@
 # Releasing eov
 
-eov is released together with its official plugins, annotations and
-gamepad (the `plugins/annotations` and `plugins/gamepad` submodules, each
-its own repository). Releases are **tag-first**: you decide exactly what is
+eov is released together with its official plugins, annotations, gamepad
+and eovae (the `plugins/annotations`, `plugins/gamepad` and `plugins/vae`
+submodules, each its own repository). Releases are **tag-first**: you decide exactly what is
 released by pushing a tag, and the release workflows release the commit that
 tag points at. No workflow creates or moves a tag.
 
@@ -46,8 +46,10 @@ tag points at. No workflow creates or moves a tag.
 
 ## Releasing eov and the plugins
 
-Lockstep versions are the convention (eov X.Y.Z with annotations and
-gamepad X.Y.Z), but only eov's own crates must share a version.
+Lockstep versions are the convention (eov X.Y.Z with annotations, gamepad
+and eovae X.Y.Z), but only eov's own crates must share a version. Changing
+eov's version changes `plugin_api` (its `Cargo.toml`), so every catalog
+plugin is released again with each eov release.
 
 1. **Bump eov in your working tree.** The versions of `app`, `common` and
    `plugin_api`, app's `eov-common` and `eov-plugin-api` dependencies, and
@@ -55,7 +57,8 @@ gamepad X.Y.Z), but only eov's own crates must share a version.
    `python3 scripts/release.py validate-source --kind eov --root . --version X.Y.Z`
    checks them. Don't commit yet: the plugins in `plugins/*` build against
    this working tree's `plugin_api`.
-2. **Bump each plugin** (in `plugins/annotations` and `plugins/gamepad`): the
+2. **Bump each plugin** (in `plugins/annotations`, `plugins/gamepad` and
+   `plugins/vae`): the
    version in `Cargo.toml` and `plugin.toml`, `[package.metadata.eov] ref`
    to `"vX.Y.Z"` (the eov tag of step 4), and every `Cargo.lock`, including
    `tools/*/Cargo.lock` (`cargo update -p eov-plugin-api`; CI builds with
@@ -69,15 +72,19 @@ gamepad X.Y.Z), but only eov's own crates must share a version.
 6. **Tag and release each plugin.** In each plugin:
    `git tag vX.Y.Z && git push origin vX.Y.Z`, then
    `scripts/dispatch-release-workflow.sh X.Y.Z`.
-7. **Release eov** once both plugin releases are published:
+7. **Release eov** once all three plugin releases are published:
    `scripts/dispatch-release-workflow.sh X.Y.Z`. It checks the plugin
    releases, runs the full CI for the tagged commit, builds, signs and
    publishes the packages, publishes the crates and updates the Homebrew
    tap, and finally commits the README install links to `master`.
 
-eovae (`plugins/vae`) is released the same way as the other plugins, but is
-not part of eov's catalog yet. Cellaris (`plugins/cellaris`) is not part of
-the release pipeline.
+eovae's plugin id is `eovae`, but its submodule is `plugins/vae`
+(`PLUGIN_PATHS` in `scripts/release_infrastructure.py`); eov's catalog
+includes it from 1.1.3 on. Cellaris (`plugins/cellaris`) is not part of the
+release pipeline.
+
+No release builds for Intel Macs: eov since 1.1.2 and the plugins since
+1.1.3 ([#15](https://github.com/eosin-platform/eov/issues/15)).
 
 ## When a release workflow fails
 

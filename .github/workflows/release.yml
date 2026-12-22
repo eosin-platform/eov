@@ -48,6 +48,7 @@ jobs:
       default_branch: ${{ steps.meta.outputs.default_branch }}
       annotations_version: ${{ steps.meta.outputs.annotations_version }}
       gamepad_version: ${{ steps.meta.outputs.gamepad_version }}
+      eovae_version: ${{ steps.meta.outputs.eovae_version }}
       reuse_draft: ${{ steps.meta.outputs.reuse_draft }}
     steps:
       - name: Check out the tagged source
@@ -60,7 +61,7 @@ jobs:
       # Their gitlinks decide which plugin releases the catalog takes.
       - name: Check out the catalog plugins
         shell: bash
-        run: git submodule update --init plugins/annotations plugins/gamepad
+        run: git submodule update --init plugins/annotations plugins/gamepad plugins/vae
 
       # Plugin release signatures are checked with scripts/release_signing.py.
       - name: Install python3-cryptography
@@ -126,9 +127,11 @@ jobs:
             --plugin-keys eov-plugin-release.pub \
             --eov-version "$version" \
             --plugin annotations=eosin-platform/eov-annotations-plugin \
-            --plugin gamepad=eosin-platform/eov-gamepad-plugin)"
+            --plugin gamepad=eosin-platform/eov-gamepad-plugin \
+            --plugin eovae=eosin-platform/eov-vae-plugin)"
           annotations_version="$(awk -F= '$1 == "annotations" { print $2 }' <<<"$catalog_plugins")"
           gamepad_version="$(awk -F= '$1 == "gamepad" { print $2 }' <<<"$catalog_plugins")"
+          eovae_version="$(awk -F= '$1 == "eovae" { print $2 }' <<<"$catalog_plugins")"
           semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
           [[ "$annotations_version" =~ $semver_re ]] || {
             echo "the annotations release has invalid version '$annotations_version'" >&2
@@ -136,6 +139,10 @@ jobs:
           }
           [[ "$gamepad_version" =~ $semver_re ]] || {
             echo "the gamepad release has invalid version '$gamepad_version'" >&2
+            exit 1
+          }
+          [[ "$eovae_version" =~ $semver_re ]] || {
+            echo "the eovae release has invalid version '$eovae_version'" >&2
             exit 1
           }
 
@@ -153,6 +160,7 @@ jobs:
             echo "default_branch=$default_branch"
             echo "annotations_version=$annotations_version"
             echo "gamepad_version=$gamepad_version"
+            echo "eovae_version=$eovae_version"
             echo "reuse_draft=$reuse_draft"
           } >> "$GITHUB_OUTPUT"
 
@@ -249,6 +257,7 @@ jobs:
         env:
           ANNOTATIONS_VERSION: ${{ needs.prepare.outputs.annotations_version }}
           GAMEPAD_VERSION: ${{ needs.prepare.outputs.gamepad_version }}
+          EOVAE_VERSION: ${{ needs.prepare.outputs.eovae_version }}
         shell: bash
         run: |
           set -euo pipefail
@@ -258,6 +267,8 @@ jobs:
               "https://github.com/eosin-platform/eov-annotations-plugin/releases/download/v${ANNOTATIONS_VERSION}/$file"
             curl -fsSL --retry 3 -o "plugin-manifests/gamepad.${file#release.}" \
               "https://github.com/eosin-platform/eov-gamepad-plugin/releases/download/v${GAMEPAD_VERSION}/$file"
+            curl -fsSL --retry 3 -o "plugin-manifests/eovae.${file#release.}" \
+              "https://github.com/eosin-platform/eov-vae-plugin/releases/download/v${EOVAE_VERSION}/$file"
           done
 
       # The plugin signatures (manifest) and the release signature are made
@@ -275,6 +286,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           ANNOTATIONS_VERSION: ${{ needs.prepare.outputs.annotations_version }}
           GAMEPAD_VERSION: ${{ needs.prepare.outputs.gamepad_version }}
+          EOVAE_VERSION: ${{ needs.prepare.outputs.eovae_version }}
         shell: bash
         run: |
           set -euo pipefail
@@ -299,8 +311,10 @@ jobs:
             --output release-files/release.toml \
             --plugin-version "annotations=$ANNOTATIONS_VERSION" \
             --plugin-version "gamepad=$GAMEPAD_VERSION" \
+            --plugin-version "eovae=$EOVAE_VERSION" \
             --plugin-manifest annotations=plugin-manifests/annotations.toml \
             --plugin-manifest gamepad=plugin-manifests/gamepad.toml \
+            --plugin-manifest eovae=plugin-manifests/eovae.toml \
             --plugin-keys eov-plugin-release.pub \
             ${signed[@]+"${signed[@]}"}
 

@@ -71,39 +71,25 @@ EOV_ARTIFACTS = (
     ArtifactSpec("platform.macos.arm64", "eov-v{version}-macos-arm64.zip"),
     # No Intel macOS bundle since 1.1.2: Homebrew no longer builds eov's
     # dependencies on GitHub's Intel macOS runners (eosin-platform/eov#15).
-    # Intel Macs install eov with `cargo install eov`; the official plugins
-    # still publish Intel macOS builds for them.
+    # Intel Macs install eov with `cargo install eov`.
+)
+
+# The platforms the official plugins publish. No Intel macOS builds since
+# 1.1.3, as for eov itself (eosin-platform/eov#15).
+_PLUGIN_PLATFORMS = (
+    ("platform.windows.x86_64", "windows-x86_64"),
+    ("platform.windows.arm64", "windows-arm64"),
+    ("platform.linux.arm64", "linux-arm64"),
+    ("platform.linux.x86_64", "linux-x86_64"),
+    ("platform.macos.arm64", "macos-arm64"),
 )
 
 PLUGIN_ARTIFACTS = {
-    "annotations": tuple(
-        ArtifactSpec(
-            section,
-            f"annotations-v{{version}}-{platform}.eop",
-        )
-        for section, platform in (
-            ("platform.windows.x86_64", "windows-x86_64"),
-            ("platform.windows.arm64", "windows-arm64"),
-            ("platform.linux.arm64", "linux-arm64"),
-            ("platform.linux.x86_64", "linux-x86_64"),
-            ("platform.macos.arm64", "macos-arm64"),
-            ("platform.macos.x86_64", "macos-x86_64"),
-        )
-    ),
-    "gamepad": tuple(
-        ArtifactSpec(
-            section,
-            f"gamepad-v{{version}}-{platform}.eop",
-        )
-        for section, platform in (
-            ("platform.windows.x86_64", "windows-x86_64"),
-            ("platform.windows.arm64", "windows-arm64"),
-            ("platform.linux.arm64", "linux-arm64"),
-            ("platform.linux.x86_64", "linux-x86_64"),
-            ("platform.macos.arm64", "macos-arm64"),
-            ("platform.macos.x86_64", "macos-x86_64"),
-        )
-    ),
+    plugin_id: tuple(
+        ArtifactSpec(section, f"{plugin_id}-v{{version}}-{platform}.eop")
+        for section, platform in _PLUGIN_PLATFORMS
+    )
+    for plugin_id in ("annotations", "gamepad", "eovae")
 }
 
 PLUGIN_METADATA = {
@@ -117,7 +103,22 @@ PLUGIN_METADATA = {
         "Gamepad",
         "Provides support for using gamepads as input devices",
     ),
+    "eovae": (
+        "https://github.com/eosin-platform/eov-vae-plugin",
+        "EOV VAE",
+        "Reconstruction-error analysis with ONNX VAE models",
+    ),
 }
+
+# Where eov's tree checks out each catalog plugin (a submodule), when that is
+# not plugins/<id>.
+PLUGIN_PATHS = {"eovae": "plugins/vae"}
+
+
+def plugin_path(plugin_id: str) -> str:
+    """The submodule of eov's tree that holds the plugin `plugin_id`."""
+
+    return PLUGIN_PATHS.get(plugin_id, f"plugins/{plugin_id}")
 
 MACOS_CASK_SYMBOLS = {
     "10.13": "high_sierra",
@@ -667,9 +668,9 @@ def plugin_api_tree(root: Path) -> str:
 
 
 def gitlinked_plugin(root: Path, plugin_id: str) -> tuple[str, str]:
-    """The commit eov's tree pins plugins/<id> to, and its plugin version."""
+    """The commit eov's tree pins the plugin's submodule to, and its version."""
 
-    path = f"plugins/{plugin_id}"
+    path = plugin_path(plugin_id)
     entry = _git(root, "ls-tree", "HEAD", "--", path)
     metadata, _, name = entry.partition("\t")
     fields = metadata.split()
@@ -743,7 +744,7 @@ def resolve_catalog_plugin(
     if release is None:
         raise ReleaseError(
             f"{repository} has no published release {tag}, the version of "
-            f"plugins/{plugin_id} (commit {commit}): release that commit and wait "
+            f"{plugin_path(plugin_id)} (commit {commit}): release that commit and wait "
             "until its release is published before releasing eov"
         )
     if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
@@ -759,7 +760,7 @@ def resolve_catalog_plugin(
     if tag_commit != commit:
         raise ReleaseError(
             f"{repository} tag {tag} points at {tag_commit}, but eov's tree pins "
-            f"plugins/{plugin_id} to {commit}"
+            f"{plugin_path(plugin_id)} to {commit}"
         )
     base = f"https://github.com/{repository}/releases/download/{tag}"
     text = _download_text(f"{base}/release.toml")
@@ -1186,7 +1187,7 @@ def check_plugin_release(
     if source.commit != source_commit:
         raise ReleaseError(
             f"plugin {plugin_id} {version} was built from commit {source.commit}, "
-            f"but eov's tree pins plugins/{plugin_id} to {source_commit}"
+            f"but eov's tree pins {plugin_path(plugin_id)} to {source_commit}"
         )
     if source.plugin_api_tree != plugin_api_tree:
         raise ReleaseError(
@@ -1275,7 +1276,7 @@ def render_manifest(
                 "",
             )
         )
-        for name in ("annotations", "gamepad"):
+        for name in PLUGIN_METADATA:
             if name not in plugin_versions:
                 continue
             plugin_repository, plugin_name, description = (
@@ -1495,7 +1496,7 @@ def command_manifest(args: argparse.Namespace) -> None:
     elif args.kind == "eov":
         official_metadata = {}
         for plugin_id in PLUGIN_METADATA:
-            plugin_data = read_toml(args.root / "plugins" / plugin_id / "plugin.toml")
+            plugin_data = read_toml(args.root / plugin_path(plugin_id) / "plugin.toml")
             plugin_repository = plugin_data.get("repository")
             plugin_name = plugin_data.get("name")
             description = plugin_data.get("description")
@@ -1540,7 +1541,7 @@ def command_manifest(args: argparse.Namespace) -> None:
             if gitlinked_version != plugin_versions[name]:
                 raise ReleaseError(
                     f"--plugin-version {name}={plugin_versions[name]} is not the "
-                    f"version at plugins/{name} ({gitlinked_version})"
+                    f"version at {plugin_path(name)} ({gitlinked_version})"
                 )
             plugin_releases[name] = read_plugin_release(
                 path,

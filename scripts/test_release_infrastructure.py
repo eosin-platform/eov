@@ -34,6 +34,7 @@ from release_infrastructure import (
     main,
     parse_requirement,
     plugin_api_tree,
+    plugin_path,
     read_plugin_release,
     render_manifest,
     requirement_is_bounded,
@@ -255,7 +256,7 @@ def make_eov_checkout(root: Path, plugin_versions: dict[str, str]) -> dict[str, 
     git(root, "add", "plugin_api")
     commits = {}
     for plugin_id, version in plugin_versions.items():
-        plugin_root = root / "plugins" / plugin_id
+        plugin_root = root / plugin_path(plugin_id)
         plugin_root.mkdir(parents=True)
         git(plugin_root, "init", "-q")
         repository, name, description = PLUGIN_METADATA[plugin_id]
@@ -273,7 +274,7 @@ def make_eov_checkout(root: Path, plugin_versions: dict[str, str]) -> dict[str, 
             "update-index",
             "--add",
             "--cacheinfo",
-            f"160000,{commits[plugin_id]},plugins/{plugin_id}",
+            f"160000,{commits[plugin_id]},{plugin_path(plugin_id)}",
         )
     git(root, "commit", "-q", "-m", "eov")
     return commits
@@ -698,10 +699,12 @@ Exact: brew install --cask eov@0.4.4
             root = Path(temporary_directory)
             checkout = root / "eov"
             checkout.mkdir()
-            commits = make_eov_checkout(checkout, {"annotations": "1.0.1", "gamepad": "1.0.1"})
+            commits = make_eov_checkout(
+                checkout, {"annotations": "1.0.1", "gamepad": "1.0.1", "eovae": "1.0.1"}
+            )
             api_tree = plugin_api_tree(checkout)
             write_artifacts(root / "artifacts", artifact_specs("eov", None, "1.0.1"))
-            for plugin_id in ("annotations", "gamepad"):
+            for plugin_id in PLUGIN_METADATA:
                 write_plugin_release_toml(
                     root / f"{plugin_id}.toml",
                     FIXTURE_ENVIRONMENT,
@@ -751,6 +754,24 @@ Exact: brew install --cask eov@0.4.4
             self.assertEqual((status, error), (0, ""))
             catalog = read_toml_text(root / "release-0.toml")
             self.assertIn("platform", catalog["plugins"]["gamepad"])
+            self.assertNotIn("eovae", catalog["plugins"])
+            # eovae, checked out at plugins/vae, joins the catalog like the others.
+            status, error = manifest(
+                *both,
+                "--plugin-manifest",
+                f"gamepad={root / 'gamepad.toml'}",
+                "--plugin-version",
+                "eovae=1.0.1",
+                "--plugin-manifest",
+                f"eovae={root / 'eovae.toml'}",
+            )
+            self.assertEqual((status, error), (0, ""))
+            catalog = read_toml_text(root / "release-1.toml")
+            eovae = catalog["plugins"]["eovae"]
+            self.assertEqual(eovae["repository"], PLUGIN_METADATA["eovae"][0])
+            self.assertEqual(eovae["release_tag"], "v1.0.1")
+            self.assertEqual(list(eovae["platform"]["linux"]), ["x86_64"])
+            self.assertEqual(list(eovae["platform"]["macos"]), ["arm64"])
             # A catalog plugin without its release.toml would skip every check.
             status, error = manifest(*both)
             self.assertEqual(status, 1)
@@ -800,16 +821,19 @@ Exact: brew install --cask eov@0.4.4
             self.assertIn(path, CASK_ZAP_PATHS)
             self.assertIn(f'"{path}",', content)
 
-    def test_eov_releases_have_no_intel_macos_bundle(self) -> None:
-        sections = {spec.section for spec in artifact_specs("eov", None, "1.1.2")}
-        self.assertIn("platform.macos.arm64", sections)
-        self.assertNotIn("platform.macos.x86_64", sections)
-        # The plugins still publish Intel macOS builds (for `cargo install eov`).
-        for plugin in PLUGIN_METADATA:
-            self.assertIn(
-                "platform.macos.x86_64",
-                {spec.section for spec in artifact_specs("plugin", plugin, "1.1.2")},
-            )
+    def test_releases_have_no_intel_macos_builds(self) -> None:
+        # eov since 1.1.2, the official plugins since 1.1.3 (eov#15).
+        releases = [artifact_specs("eov", None, "1.1.3")] + [
+            artifact_specs("plugin", plugin, "1.1.3") for plugin in PLUGIN_METADATA
+        ]
+        for specs in releases:
+            sections = {spec.section for spec in specs}
+            self.assertIn("platform.macos.arm64", sections)
+            self.assertNotIn("platform.macos.x86_64", sections)
+        self.assertEqual(
+            artifact_specs("plugin", "eovae", "1.1.3")[0].filename,
+            "eovae-v1.1.3-windows-x86_64.eop",
+        )
 
     def test_intel_cask_template_is_unchanged(self) -> None:
         # Historical casks are immutable, so the two-architecture template

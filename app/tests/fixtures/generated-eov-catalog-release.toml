@@ -78,11 +78,6 @@ version = "1.0.1"
 sha256 = "d822129d73afe9b0468ee30b368e2b9d6bae0506faf26ecbd7c70350f19ce9b6"
 url = "https://github.com/eosin-platform/eov-gamepad-plugin/releases/download/v1.0.1/gamepad-v1.0.1-linux-arm64.eop"
 
-[plugins.gamepad.platform.macos.x86_64]
-version = "1.0.1"
-sha256 = "f75d474bfb856f91563e15397df1b9eb0a769f348ada7eb1fb5ec01e263e4441"
-url = "https://github.com/eosin-platform/eov-gamepad-plugin/releases/download/v1.0.1/gamepad-v1.0.1-macos-x86_64.eop"
-
 [plugins.gamepad.platform.macos.arm64]
 version = "1.0.1"
 sha256 = "cb3265b149fd3747827ca6bff0bfd3068c86a753e77b346c648c2e388df80efe"
