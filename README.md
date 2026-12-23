@@ -66,7 +66,7 @@ brew tap eosin-platform/eov
 brew install --cask eov
 ```
 
-The `eov` cask tracks the latest stable release. Versioned casks remain pinned to an immutable release:
+The `eov` cask tracks the latest stable release. Versioned casks stay pinned to their release:
 ```bash
 brew install --cask eov@1.1.2
 ```

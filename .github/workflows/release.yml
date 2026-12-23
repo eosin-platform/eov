@@ -117,8 +117,8 @@ jobs:
             reuse_draft="true"
           fi
 
-          # Each catalog plugin's release must be the published, immutable
-          # release of the commit its gitlink pins, signed with a key in
+          # Each catalog plugin's release must be the published release of
+          # the commit its gitlink pins, signed with a key in
           # eov-plugin-release.pub and built against this commit's
           # plugin_api; this fails, rather than bundling older releases,
           # until they are published.

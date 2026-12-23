@@ -643,7 +643,7 @@ Exact: brew install --cask eov@0.4.4
                 "tag_name": "v1.0.1",
                 "draft": False,
                 "prerelease": False,
-                "immutable": True,
+                "immutable": False,
             }
             keys_file = write_plugin_keys(root)
 
@@ -685,10 +685,14 @@ Exact: brew install --cask eov@0.4.4
             release = resolve(tagged)
             self.assertEqual(release.version, "1.0.1")
             self.assertEqual(release.source.commit, commits["gamepad"])
-            # Published while release immutability was off: its assets could
-            # still be replaced after this check.
-            with self.assertRaisesRegex(ReleaseError, "is not immutable"):
-                resolve({**tagged, "/releases/tags/v1.0.1": {**published, "immutable": False}})
+            # Release immutability is not required (the catalog pins hashes).
+            self.assertEqual(
+                resolve({**tagged, "/releases/tags/v1.0.1": {**published, "immutable": True}}).version,
+                "1.0.1",
+            )
+            # A draft is not a published release.
+            with self.assertRaisesRegex(ReleaseError, "not a published stable release"):
+                resolve({**tagged, "/releases/tags/v1.0.1": {**published, "draft": True}})
             # Not signed.
             manifest.with_name(manifest.name + ".minisig").unlink()
             with self.assertRaisesRegex(ReleaseError, "has no release.toml.minisig"):

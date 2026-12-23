@@ -24,15 +24,16 @@ tag points at. No workflow creates or moves a tag.
   plugin_api_tree = "…"  # the git tree of plugin_api in that commit
   ```
 
-- **Plugin releases are signed and immutable.** A plugin release signs its
+- **Plugin releases are signed.** A plugin release signs its
   `release.toml` with the official plugin key (`release.toml.minisig`) and
   checks the signature against eov's `eov-plugin-release.pub` before it
-  publishes anything. All four repositories have immutable releases, so a
-  published release's assets and tag can never change.
+  publishes anything. GitHub's release immutability is not required, in
+  eov or the plugins: eov's catalog pins every package by SHA-256, so eov
+  refuses an asset that changed after its release.
 - **eov's catalog takes only the plugins eov's tree pins.** For each catalog
   plugin, eov's release reads the commit its `plugins/<id>` gitlink pins and
-  the version in that commit's `plugin.toml`, and requires the published,
-  immutable release `v<version>` whose tag points at exactly that commit,
+  the version in that commit's `plugin.toml`, and requires the published
+  release `v<version>` whose tag points at exactly that commit,
   whose `release.toml` is signed for exactly that plugin release with a key
   in `eov-plugin-release.pub`, and whose `[source]` says it was built
   against the same `plugin_api` tree as the eov commit being released.
@@ -98,8 +99,9 @@ No release builds for Intel Macs: eov since 1.1.2 and the plugins since
   plugin was released. Release the plugin again against the new eov tag.
 - **"no release.toml.minisig" or "not signed by any key"**: the plugin
   release was not signed with a key in `eov-plugin-release.pub`. Check the
-  plugin repository's `release` environment secrets and release it again
-  under a new version (published releases are immutable).
+  plugin repository's `release` environment secrets, delete the unsigned
+  release (keep its tag) and release it again (under a new version if
+  that repository has release immutability on).
 - **A later job failed** (crates.io, the tap): `gh run rerun <id> --failed`
   resumes the run; the draft release is reused.
 

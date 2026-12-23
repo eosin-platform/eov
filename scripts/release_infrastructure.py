@@ -730,10 +730,12 @@ def resolve_catalog_plugin(
 ) -> PluginRelease:
     """The published release of the plugin commit eov's tree pins.
 
-    It must be the release cut from exactly that commit, published as an
-    immutable stable release, signed with a trusted plugin key, and built
-    against eov's plugin_api tree. Otherwise eov's release fails rather than
-    bundling another plugin release.
+    It must be the release cut from exactly that commit, published as a
+    stable release, signed with a trusted plugin key, and built against
+    eov's plugin_api tree. Otherwise eov's release fails rather than
+    bundling another plugin release. GitHub release immutability is not
+    required: the catalog pins each package by SHA-256, so eov refuses an
+    asset replaced after this check.
     """
 
     commit, version = gitlinked_plugin(root, plugin_id)
@@ -749,13 +751,6 @@ def resolve_catalog_plugin(
         )
     if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
         raise ReleaseError(f"{repository} release {tag} is not a published stable release")
-    # Immutable: its assets and tag can no longer change, so what is checked
-    # here is what the catalog pins.
-    if release.get("immutable") is not True:
-        raise ReleaseError(
-            f"{repository} release {tag} is not immutable: it was published while "
-            "release immutability was off; publish it again with immutability on"
-        )
     tag_commit = release_tag_commit(repository, tag)
     if tag_commit != commit:
         raise ReleaseError(
